@@ -8,7 +8,7 @@ docs/run-format.md, "The gate"):
 2. files with the same content as something that is not handed over,
 3. rows that are not known yet,
 4. company events the receiver does not know of,
-5. dates later than the work date,
+5. dates later than the day of handing over,
 6. words of today: names of AIs, and words from the kit's side.
 
 Whether a date is later, or a row is known, is decided by legacylab.boundary.
@@ -84,7 +84,7 @@ class Hidden:
 @dataclass(frozen=True)
 class Receiver:
     who: str
-    work_date: datetime.date
+    due: datetime.date
     hidden: Tuple[Hidden, ...]
     seen: Tuple[str, ...]  # texts of rows the receiver may see
     visible: Tuple[boundary.Period, ...]  # planned dates that may be written
@@ -139,10 +139,9 @@ def receiver(
     for someone in {person_id, sender_id or person_id}:
         known = boundary.select_company(events, work_date, someone)
         dates.extend(row["occurred"] for row in known.rows)
-    dates.append(due)
     return Receiver(
         who=who,
-        work_date=work_date,
+        due=boundary.parse_day(due),
         hidden=tuple(hidden),
         seen=tuple(seen),
         visible=tuple({boundary.parse_period(d) for d in dates if d is not None}),
@@ -227,8 +226,23 @@ def _files_under(base: Path) -> Iterator[Path]:
                 yield path
 
 
-def withheld(run: Path, phase: int, answers: str = "") -> Dict[str, str]:
-    """The contents that must not be handed over, as SHA-256 to file name.
+@dataclass(frozen=True)
+class Withheld:
+    """The contents that must not be handed over, with the file names."""
+
+    contents: Mapping[str, str]  # SHA-256 of the bytes
+    texts: Mapping[str, str]  # SHA-256 of the text, for files that are text
+    lines: Mapping[str, str]  # long lines of notes.md
+
+
+# A line of notes.md this long (not counting spaces) is not there by chance.
+LONG_LINE = 20
+
+
+def withheld(
+    run: Path, phase: int, old_encoding: Optional[str], answers: str = ""
+) -> Withheld:
+    """Collect the contents that must not be handed over.
 
     Everything in script/ counts, except the papers (`work/` and `answer/`) of
     Phases already opened. `answers` adds the current Phase's `answer/`:
@@ -239,7 +253,9 @@ def withheld(run: Path, phase: int, answers: str = "") -> Dict[str, str]:
     """
     run = Path(run)
     base = run / "script"
-    found: Dict[str, str] = {}
+    contents: Dict[str, str] = {}
+    texts: Dict[str, str] = {}
+    lines: Dict[str, str] = {}
     try:
         for path in _files_under(base):
             parts = path.relative_to(base).parts
@@ -254,15 +270,64 @@ def withheld(run: Path, phase: int, answers: str = "") -> Dict[str, str]:
                 ):
                     continue
             content = path.read_bytes()
-            if content:
-                found.setdefault(_digest(content), path.relative_to(run).as_posix())
+            if not content:
+                continue
+            name = path.relative_to(run).as_posix()
+            contents.setdefault(_digest(content), name)
+            text = read_text(content, old_encoding)
+            if text is None:
+                continue
+            same = _text_digest(text)
+            if same is not None:
+                texts.setdefault(same, name)
+            if len(parts) == 3 and parts[0] == "phases" and parts[2] == "notes.md":
+                for line in _lines(text):
+                    if len(_squeeze(line)) >= LONG_LINE:
+                        lines.setdefault(line.strip(), name)
     except OSError as error:
         raise Refused(f"cannot read the script: {error}") from None
-    return found
+    return Withheld(contents, texts, lines)
 
 
 def _digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def _lines(text: str) -> List[str]:
+    """The lines of a text, without the spaces at their ends."""
+    return [line.rstrip() for line in re.split("\r\n|\r|\n", text)]
+
+
+def _text_digest(text: str) -> Optional[str]:
+    """The same for texts that differ only in the kind of line ending and in
+    spaces at the ends of lines. None when nothing is written in the text."""
+    plain = "\n".join(_lines(text)).rstrip("\n")
+    return _digest(plain.encode("utf-8", "surrogatepass")) if plain else None
+
+
+def _find_withheld(
+    item: Item, content: Optional[str], to: Receiver, not_handed_over: Withheld
+) -> List[str]:
+    if not item.data:
+        return []
+    same = not_handed_over.contents.get(_digest(item.data))
+    if same is None and content is not None:
+        digest = _text_digest(content)
+        same = not_handed_over.texts.get(digest) if digest is not None else None
+    if same is not None:
+        return [f"has the same content as {same}, which is not handed over"]
+    if item.voice_of_kit or item.made_by_kit:
+        return []  # the kit writes only what the receiver may see
+    folded = None if content is None else _fold(content)
+    names = [
+        name
+        for line, name in not_handed_over.lines.items()
+        if (folded is not None and _fold(line) in folded)
+        or any(form in item.data for form in _byte_forms(line, to.old_encoding))
+    ]
+    return [
+        f"holds a line of {name}, which is not handed over" for name in dict.fromkeys(names)
+    ]
 
 
 # Reading as text --------------------------------------------------------
@@ -302,6 +367,11 @@ def _fold(text: str) -> str:
     return unicodedata.normalize("NFKC", text.translate(_TO_OLD))
 
 
+def _squeeze(text: str) -> str:
+    """Take out every space and line break."""
+    return "".join(text.split())
+
+
 def _byte_forms(text: str, old_encoding: Optional[str]) -> List[bytes]:
     """How a text may look inside a file that cannot be read as text."""
     forms = []
@@ -339,15 +409,21 @@ def _is_part(where, start: int, what, text) -> bool:
     return False
 
 
-def _find_hidden(item: Item, texts: Sequence[str], to: Receiver) -> List[str]:
+def _find_hidden(
+    item: Item, content: Optional[str], texts: Sequence[str], to: Receiver
+) -> List[str]:
+    """Texts are compared without spaces and line breaks, so that a title
+    broken over two lines is found too."""
     reasons = []
-    folded = [_fold(text) for text in texts]
-    seen_folded = [_fold(text) for text in to.seen]
+    plain = [_squeeze(_fold(text)) for text in texts]
+    plain_content = "" if content is None else _squeeze(_fold(content))
+    seen_plain = [_squeeze(_fold(text)) for text in to.seen]
     for hidden in to.hidden:
-        what = _fold(hidden.text)
-        longer = [text for text in seen_folded if what in text]
-        found = any(_appears(text, what, longer) for text in folded)
-        if not found:
+        what = _squeeze(_fold(hidden.text))
+        longer = [text for text in seen_plain if what in text]
+        found = any(_appears(text, what, longer) for text in plain)
+        # The bytes are searched unless the text was read and settles it.
+        if not found and what not in plain_content:
             for form in _byte_forms(hidden.text, to.old_encoding):
                 if form not in item.data:
                     continue
@@ -367,9 +443,15 @@ def _find_hidden(item: Item, texts: Sequence[str], to: Receiver) -> List[str]:
 
 # 5. Dates ahead ---------------------------------------------------------
 
+# Short forms such as H20.4 cannot be told from a size or a part number, so they
+# are not looked at.
 _DATE_FORMS = (
     # 2008-04-08, 2008/4/8, 2008.4.8
     re.compile(r"(?<![0-9])([0-9]{4})([-/.])([0-9]{1,2})\2([0-9]{1,2})(?![0-9])"),
+    # 2008-04, 2008/4, when it is not the start of a full date
+    re.compile(
+        r"(?<![0-9])([0-9]{4})([-/])([0-9]{1,2})()(?![0-9])(?!\2[0-9]{1,2}(?![0-9]))"
+    ),
     # 20080408
     re.compile(r"(?<![0-9])([0-9]{4})()([0-9]{2})([0-9]{2})(?![0-9])"),
     # 2008年4月8日, 2008年4月, 2008年
@@ -377,14 +459,17 @@ _DATE_FORMS = (
         r"(?<![0-9])([0-9]{4})()[ \t]*年(?:[ \t]*([0-9]{1,2})[ \t]*月(?:[ \t]*([0-9]{1,2})[ \t]*日)?)?"
     ),
 )
-# 平成20年4月8日, H20.4.8
-_HEISEI_FORMS = (
+_ERA_FORMS = (
+    # 平成20年4月8日, 平成20年4月, 平成20年
     re.compile(
-        r"平成[ \t]*([0-9]{1,2})[ \t]*年[ \t]*([0-9]{1,2})[ \t]*月[ \t]*([0-9]{1,2})[ \t]*日"
+        r"(平成|令和)[ \t]*([0-9]{1,2})[ \t]*年"
+        r"(?:[ \t]*([0-9]{1,2})[ \t]*月(?:[ \t]*([0-9]{1,2})[ \t]*日)?)?"
     ),
-    re.compile(r"(?<![0-9A-Za-z])H([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{1,2})(?![0-9])"),
+    # H20.4.8
+    re.compile(r"(?<![0-9A-Za-z])([HR])([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{1,2})(?![0-9])"),
 )
-_HEISEI = 1988  # Heisei 1 is 1989
+# The year before the first year of each era: Heisei 1 is 1989, Reiwa 1 is 2019.
+_ERAS = {"平成": 1988, "H": 1988, "令和": 2018, "R": 2018}
 
 
 def dates_in(text: str) -> List[Tuple[str, boundary.Period]]:
@@ -394,7 +479,7 @@ def dates_in(text: str) -> List[Tuple[str, boundary.Period]]:
     found = []
 
     def add(match, year: int, month: Optional[str], day: Optional[str]) -> None:
-        parts = [f"{year:04d}"] + [f"{int(p):02d}" for p in (month, day) if p is not None]
+        parts = [f"{year:04d}"] + [f"{int(p):02d}" for p in (month, day) if p]
         try:
             found.append((match.group(0), boundary.parse_period("-".join(parts))))
         except ValueError:
@@ -403,9 +488,10 @@ def dates_in(text: str) -> List[Tuple[str, boundary.Period]]:
     for form in _DATE_FORMS:
         for match in form.finditer(text):
             add(match, int(match.group(1)), match.group(3), match.group(4))
-    for form in _HEISEI_FORMS:
+    for form in _ERA_FORMS:
         for match in form.finditer(text):
-            add(match, _HEISEI + int(match.group(1)), match.group(2), match.group(3))
+            era, year, month, day = match.groups()
+            add(match, _ERAS[era] + int(year), month, day)
     return found
 
 
@@ -413,10 +499,10 @@ def _find_dates_ahead(texts: Sequence[str], to: Receiver) -> List[str]:
     written = []
     for text in texts:
         for shown, period in dates_in(text):
-            if not boundary.may_be_written(period, to.work_date, to.visible, to.ahead):
+            if not boundary.may_be_written(period, to.due, to.visible, to.ahead):
                 written.append(shown)
     return [
-        f"has the date {shown}, later than the work date {to.work_date.isoformat()}"
+        f"has the date {shown}, later than the day of handing over {to.due.isoformat()}"
         for shown in dict.fromkeys(written)
     ]
 
@@ -475,7 +561,7 @@ def _find_words(item: Item, texts: Sequence[str], to: Receiver) -> List[str]:
 
 
 def inspect(
-    items: Sequence[Item], to: Receiver, not_handed_over: Mapping[str, str]
+    items: Sequence[Item], to: Receiver, not_handed_over: Withheld
 ) -> Tuple[List[Problem], List[str]]:
     """Look at everything about to be handed to one receiver.
 
@@ -485,15 +571,12 @@ def inspect(
     problems: List[Problem] = []
     unread: List[str] = []
     for item in items:
-        reasons: List[str] = []
-        same = not_handed_over.get(_digest(item.data)) if item.data else None
-        if same is not None:
-            reasons.append(f"has the same content as {same}, which is not handed over")
         content = read_text(item.data, to.old_encoding)
+        reasons = _find_withheld(item, content, to, not_handed_over)
         texts = [item.name] if content is None else [item.name, content]
         if content is None and not item.made_by_kit:
             unread.append(item.shown)
-        reasons.extend(_find_hidden(item, texts, to))
+        reasons.extend(_find_hidden(item, content, texts, to))
         if not item.voice_of_kit:
             reasons.extend(_find_dates_ahead(texts, to))
             reasons.extend(_find_words(item, texts, to))

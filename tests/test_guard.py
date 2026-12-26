@@ -118,6 +118,71 @@ class GateTest(RunCase):
         self.ok("begin", run, 2)
         self.assertTrue((run / "work/papers/依頼メモ.txt").is_file())
 
+    def test_a_copy_with_other_line_endings_or_spaces_at_the_ends(self):
+        original = "会社の決まり\n\n  端数は切り捨て\n"
+        copies = {
+            "CRLF": "会社の決まり\r\n\r\n  端数は切り捨て\r\n",
+            "CR": "会社の決まり\r\r  端数は切り捨て\r",
+            "spaces at the ends": "会社の決まり \t\n\u3000\n  端数は切り捨て  \n",
+            "no line ending at the end": "会社の決まり\n\n  端数は切り捨て",
+        }
+
+        def change(script):
+            script["papers"]["world/決まり.md"] = original
+            script["papers"]["phases/02/notes.md"] = original.replace("\n", "\r\n") + "x\r\n"
+
+        reason = "has the same content as script/world/決まり.md, which is not handed over"
+        for name, content in copies.items():
+            with self.subTest(name):
+                self.caught(WORK + "写し.txt", content, reason, change)
+        self.caught(WORK + "写し.txt", original + "x\n", "same content as script/phases/02/notes.md", change)
+        # Spaces inside a line are a difference.
+        self.passes(WORK + "写し.txt", original.replace("  端数", "端数"), change)
+
+    def test_one_long_line_of_the_notes(self):
+        line = "答え: 佐藤さんの思いこみで、税は明細ごとに丸めるのが正しい"
+
+        def noted_in(phase):
+            def change(script):
+                script["papers"][f"phases/{phase}/notes.md"] = f"# メモ\r\n\r\n  {line}  \r\n短い行\r\n"
+
+            return change
+
+        for phase in ("01", "02"):
+            reason = f"holds a line of script/phases/{phase}/notes.md, which is not handed over"
+            for name, content in {
+                "alone": line + "\n",
+                "inside a line": f"見積の控え\n・{line}。\n以上\n",
+                "CP932": f"控え\r\n{line}\r\n".encode("cp932"),
+                "spreadsheet": XLS + line.encode("utf-16-le") + b"\x00\x01",
+            }.items():
+                with self.subTest(phase=phase, name=name):
+                    self.caught(WORK + "a", content, reason, noted_in(phase))
+        self.caught("phases/01/answer/sato/about.md", f"税のこと。\n{line}\n", "holds a line of", noted_in("01"))
+        self.passes(WORK + "a.txt", "# メモ\n短い行\n", noted_in("01"))
+
+    def test_how_long_a_line_of_the_notes_has_to_be(self):
+        def noted(line):
+            def change(script):
+                script["papers"]["phases/01/notes.md"] = f"{line}\nほかの行\n"
+
+            return change
+
+        nineteen, twenty = "あいうえおかきくけこさしすせそたちつて", "あいうえおかきくけこさしすせそたちつてと"
+        self.passes(WORK + "a.txt", f"控え\n{nineteen}\n", noted(nineteen))
+        self.caught(WORK + "a.txt", f"控え\n{twenty}\n", "holds a line of", noted(twenty))
+        # Spaces are not counted.
+        spaced = " \u3000".join(nineteen)
+        self.passes(WORK + "a.txt", f"控え\n{spaced}\n", noted(spaced))
+
+    def test_one_line_of_the_world_passes(self):
+        line = "部品を作る会社で、社員は百二十人、工場は町のはずれに一つだけある。"
+
+        def change(script):
+            script["papers"]["world/company.md"] = f"# 会社\n{line}\n"
+
+        self.passes(WORK + "a.txt", f"会社の案内\n{line}\n", change)
+
     # 3. What is not known yet
 
     def test_a_future_title_in_any_encoding(self):
@@ -151,6 +216,23 @@ class GateTest(RunCase):
         self.passes(WORK + "a.txt", "見積書の税の扱いを相談される\n", change)
         self.caught(WORK + "a.txt", "見積書の税が変わる\n", "the title of co-2012-later", change)
 
+    def test_a_title_broken_by_line_breaks_and_spaces(self):
+        reason = "holds the title of jp-2012-factory-rule"
+        for broken in ("製造業の見本の\n届出が始まる", "製造業の見本の\r\n\u3000\u3000届出が始まる", "製造業の 見本の\t届出 が始まる"):
+            with self.subTest(broken):
+                self.caught(WORK + "a.txt", f"うわさでは、{broken}らしい。\n", reason)
+                self.caught(WORK + "a.txt", f"{broken}\r\n".encode("cp932"), reason)
+        self.caught(WORK + "a.txt", "隣町の工場を\n買い取る話がまとまる\n", "holds the title of co-2012-merger, which the developer")
+        self.caught(WORK + "a.txt", "Sample Framework 4.5\nbecomes generally\navailable\n", "the title of world-2012-tool45")
+
+    def test_a_title_known_today_can_be_broken_too(self):
+        def change(script):
+            script["events"].append({**script["events"][5], "id": "co-2012-later", "title": "見積書の税", "people": ["*"]})
+            del script["events"][-1]["thread"]
+
+        self.passes(WORK + "a.txt", "見積書の税の扱いを\n相談される\n", change)
+        self.caught(WORK + "a.txt", "見積書の\n税が変わる\n", "the title of co-2012-later", change)
+
     def test_a_wave_dash_written_the_old_way(self):
         def change(script):
             script["events"][5]["title"] = "受注〜出荷を見直す"
@@ -168,13 +250,28 @@ class GateTest(RunCase):
 
     # 5. Dates ahead
 
-    def test_dates_later_than_the_work_date(self):
+    def test_dates_later_than_the_day_of_handing_over(self):
         for date in (
-            "2012-08-11", "2012/9/1", "2012.9.1", "2012年8月11日", "2012年10月", "2013年", "20120811",
-            "平成24年8月11日", "H24.8.11", "２０１３年４月１日", "2014年4月2日", "2013-01-01",
+            "2012-09-08", "2012/9/8", "2012.9.8", "2012年9月8日", "2012年10月", "2013年", "20120908",
+            "2012-10", "2012/10", "2013/4", "2013-04",
+            "平成24年9月8日", "平成24年10月", "平成25年", "H24.9.8", "２０１３年４月１日", "2014年4月2日", "2013-01-01",
+            "令和2年4月1日", "令和2年4月", "令和2年", "R2.4.1", "平成 25 年 4 月",
         ):
             with self.subTest(date):
-                self.caught(WORK + "a.txt", f"予定は{date}です。\n", "later than the work date 2012-08-10")
+                err = self.caught(WORK + "a.txt", f"予定は{date}です。\n", "later than the day of handing over 2012-09-07")
+                self.assertEqual(len(err.splitlines()), 2, err)  # one date, one reason
+
+    def test_a_range_of_months(self):
+        err = self.caught(WORK + "a.txt", "2012-10-2013-03\n", "has the date 2012-10,")
+        self.assertIn("has the date 2013-03,", err)
+
+    def test_dates_from_the_work_date_to_the_day_of_handing_over(self):
+        # An order file as it really is: eight-digit delivery dates.
+        orders = "受注番号,受注日,納期,数量\r\n0001,20120809,{},100\r\n"
+        for day in ("20120810", "20120811", "20120907"):
+            with self.subTest(day):
+                self.passes(WORK + "受注.csv", orders.format(day).encode("cp932"))
+        self.caught(WORK + "受注.csv", orders.format("20120908").encode("cp932"), "has the date 20120908, later than the day of handing over 2012-09-07")
         self.caught(WORK + "a.txt", "予定は2013年4月。\n".encode("cp932"), "has the date 2013年4月")
         self.caught(WORK + "予定20130401.txt", "x\n", "has the date 20130401")
 
@@ -183,6 +280,9 @@ class GateTest(RunCase):
             "2012-08-10", "2012年8月", "2012年", "2008-04-08", "平成24年8月10日",
             "2014-04-01", "2014年4月", "2014年", "H26.4.1",  # a planned date that is known
             "2012-09-07", "2012年9月7日", "2012年9月",  # the day of handing over
+            "2012-08-11", "2012/9/1", "H24.8.11", "平成24年8月11日", "2012-09", "2012/9", "平成24年9月", "平成24年",
+            "2014-04", "2014/4", "平成26年4月", "平成26年",  # the month and year of a planned date
+            "H35.6", "R2.4", "H20.4", "35.6",  # sizes and part numbers
             "2012年12月", "2012/12/28",  # in `ahead`
             "20121399", "99999999", "0120130401", "4月1日", "3.2012.9",  # not dates
         ):

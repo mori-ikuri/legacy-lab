@@ -1,3 +1,4 @@
+import datetime
 import unittest
 
 from legacylab import boundary
@@ -204,13 +205,16 @@ class BoundaryTest(unittest.TestCase):
 
     def test_dates_that_may_be_written(self):
         period = boundary.parse_period
+        due = datetime.date(2012, 9, 7)
         visible, ahead = [period("2014-04-01")], [period("2012-12")]
         cases = {
             "2012-08-10": True,
             "2012-08": True,
             "2012": True,
-            "2012-08-11": False,
-            "2012-09": False,
+            "2012-09-07": True,
+            "2012-09": True,  # has begun by the day of handing over
+            "2012-09-08": False,
+            "2012-10": False,
             "2013": False,
             "2014-04-01": True,
             "2014-04": True,
@@ -223,7 +227,7 @@ class BoundaryTest(unittest.TestCase):
         }
         for text, expected in cases.items():
             with self.subTest(text):
-                self.assertEqual(boundary.may_be_written(period(text), self.day, visible, ahead), expected)
+                self.assertEqual(boundary.may_be_written(period(text), due, visible, ahead), expected)
 
 
 if __name__ == "__main__":

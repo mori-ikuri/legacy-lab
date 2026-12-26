@@ -1,9 +1,9 @@
 """The run folder and the commands that move one system forward:
-new, begin, ask, reply, fix and end.
+new, begin, ask, reply, fix, end and cancel.
 
 Each command first works out everything it would write and checks it. Only
 then does it write, all at once (legacylab.writing.Change). When a command
-stops, the run folder is the same as before. Nothing here writes in
+stops, the run folder is the same as before. Only cancel writes in
 `work/src/`. The format is in docs/run-format.md.
 """
 
@@ -131,6 +131,10 @@ class _Run:
             sender_id=sender_id,
         )
 
+    def withheld(self, phase: Phase, answers: str = "") -> guard.Withheld:
+        old = guard.OLD_ENCODINGS.get(self.script.conditions["country"])
+        return guard.withheld(self.folder, phase.number, old, answers)
+
     def read_text(self, relative: str) -> str:
         """Read a paper written by one of the roles, with \\n line endings."""
         link = guard.linked_part(self.folder, relative)
@@ -164,7 +168,7 @@ class _Run:
 
 def _pass_gate(
     what: str,
-    checks: Sequence[Tuple[Sequence[guard.Item], guard.Receiver, Mapping[str, str]]],
+    checks: Sequence[Tuple[Sequence[guard.Item], guard.Receiver, guard.Withheld]],
     earlier: Sequence[object] = (),
 ) -> Lines:
     """Put everything through the gate, and stop if anything is caught.
@@ -320,12 +324,12 @@ def begin(folder: Path, number: int) -> Lines:
         (
             items,
             run.receiver(phase, developer, "the developer"),
-            guard.withheld(run.folder, number, answers="all"),
+            run.withheld(phase, answers="all"),
         )
     ]
 
     # For the Respondent, one person at a time.
-    kept_back = guard.withheld(run.folder, number)
+    kept_back = run.withheld(phase)
     start = _start_here("respondent.md", words)
     work["answer/START-HERE.md"] = start
     work[INBOX] = b""
@@ -486,7 +490,7 @@ def ask(folder: Path) -> Lines:
         raise _stop("ask: no question was carried:", refusals)
 
     developer = script.developer_on(phase.work_date)
-    not_handed_over = guard.withheld(run.folder, phase.number)
+    not_handed_over = run.withheld(phase)
     checks = []
     for question in fresh:
         person = script.person(question.to)
@@ -574,7 +578,7 @@ def reply(folder: Path) -> Lines:
 
     developer = script.developer_on(phase.work_date)
     to = run.receiver(phase, developer, "the developer")
-    not_handed_over = guard.withheld(run.folder, phase.number, answers="about")
+    not_handed_over = run.withheld(phase, answers="about")
     notes = _pass_gate("reply", [(items, to, not_handed_over)], refused)
 
     change = run.change()
@@ -647,7 +651,7 @@ def _is_taken(
 
 
 def fix(folder: Path) -> Lines:
-    """Carry the Reviewer's fix request to the Developer, once per Phase."""
+    """Carry the Inspector's fix request to the Developer, once per Phase."""
     run = _Run(folder)
     phase = run.phase
     source = f"review/{phase.folder}/fix-request.md"
@@ -664,7 +668,7 @@ def fix(folder: Path) -> Lines:
             (
                 [guard.Item(source, "", content)],
                 run.receiver(phase, developer, "the developer"),
-                guard.withheld(run.folder, phase.number, answers="all"),
+                run.withheld(phase, answers="all"),
             )
         ],
     )
@@ -719,6 +723,56 @@ def end(folder: Path) -> Lines:
         f"{counts['questions']} questions, {counts['documents']} requests for documents, "
         f"{decisions} decisions"
     ]
+
+
+# cancel -----------------------------------------------------------------
+
+
+def cancel(folder: Path) -> Lines:
+    """Give up the open Phase, keep all of it, and put src/ back as it was.
+
+    The script is not looked at: this is for when it has to be changed, and it
+    may already have been.
+    """
+    run = _Run(folder)
+    if not run.is_open:
+        raise Refused("no Phase is open; there is nothing to cancel")
+    name = phase_folder(run.number)
+    before = f"{KEPT}/{phase_folder(run.number - 1)}/src" if run.number > 1 else None
+    if before is not None and not (run.folder / before).is_dir():
+        raise Refused(f"{before} is gone; src/ cannot be put back")
+
+    change = run.change()
+    review = f"review/{name}"
+    try:
+        kept = f"{KEPT}/{name}-cancelled-{_times_cancelled(run.folder, name) + 1}"
+        for section in ("work", "answer"):
+            for path in sorted((run.folder / section).iterdir()):
+                change.move(f"{section}/{path.name}", f"{kept}/{section}/{path.name}")
+    except OSError as error:
+        raise Refused(f"cannot read the run folder: {error}") from None
+    if os.path.lexists(run.folder / review):
+        change.move(review, f"{kept}/review")
+    if before is None:
+        change.make_folder("work/src")
+    else:
+        change.copy_tree(before, "work/src")
+    run.save(
+        change,
+        {"phase": run.number - 1, "status": "closed"},
+        _log_line("cancel", run.number, kept=kept),
+    )
+    return [
+        f"cancel: Phase {run.number} is cancelled and kept in {kept}; "
+        f"src is as it was before; open it again with begin {run.number}"
+    ]
+
+
+def _times_cancelled(folder: Path, name: str) -> int:
+    """The highest number among the kept folders of a Phase that was cancelled."""
+    form = re.compile(re.escape(name) + "-cancelled-([0-9]+)")
+    found = [form.fullmatch(path.name) for path in (folder / KEPT).iterdir()]
+    return max((int(match.group(1)) for match in found if match), default=0)
 
 
 def _count_code(source: Path) -> Tuple[int, int]:

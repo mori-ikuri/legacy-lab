@@ -90,8 +90,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("number", type=int, help="number of the Phase")
     on_run("ask", "carry the Developer's new questions to the Respondent")
     on_run("reply", "carry the Respondent's answers to the Developer")
-    on_run("fix", "carry the Reviewer's fix request to the Developer")
+    on_run("fix", "carry the Inspector's fix request to the Developer")
     on_run("end", "close the Phase, leaving only the code")
+    on_run("cancel", "give up the open Phase, and put the code back as it was before")
     return parser
 
 
@@ -191,6 +192,11 @@ def _on_run(args: argparse.Namespace) -> List[str]:
         )
     if args.command == "begin":
         return run.begin(args.run, args.number)
-    return {"ask": run.ask, "reply": run.reply, "fix": run.fix, "end": run.end}[args.command](
-        args.run
-    )
+    commands = {
+        "ask": run.ask,
+        "reply": run.reply,
+        "fix": run.fix,
+        "end": run.end,
+        "cancel": run.cancel,
+    }
+    return commands[args.command](args.run)

@@ -370,19 +370,21 @@ def _covers(outer: Period, inner: Period) -> bool:
 
 def may_be_written(
     mentioned: Period,
-    work_date: datetime.date,
+    due: datetime.date,
     visible: Iterable[Period],
     ahead: Iterable[Period],
 ) -> bool:
     """True when a date may be written in something handed over.
 
-    A date later than the work date passes only when it is
+    Everyday papers hold dates a little ahead (delivery dates, meetings), so
+    dates up to the day of handing over (`due`) pass. A later one passes only
+    when it is
     - a visible planned date (or the month or year such a date falls in), or
     - a date the Scriptwriter listed in `ahead` (or one inside it, or the
       month or year it falls in).
-    A month or a year that has already begun is not later.
+    A month or a year that has begun by the day of handing over is not later.
     """
-    if mentioned.first <= work_date:
+    if mentioned.first <= due:
         return True
     if any(_covers(mentioned, period) for period in visible):
         return True

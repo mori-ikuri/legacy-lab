@@ -6,7 +6,7 @@ from unittest import mock
 
 from legacylab.timeline import fingerprint
 
-from .support import DATA, REPO, RunCase, query, snapshot
+from .support import DATA, REPO, RunCase, query, script_files, snapshot, write_script
 
 QUESTIONS = "work/notes/questions.md"
 
@@ -211,7 +211,7 @@ class OrderTest(RunCase):
     def test_phases_open_in_order(self):
         run = self.new_run()
         self.assertIn("the next Phase is 1", self.stops(run, "begin", run, 2))
-        for command in ("ask", "reply", "fix", "end"):
+        for command in ("ask", "reply", "fix", "end", "cancel"):
             self.assertIn("no Phase is open", self.stops(run, command, run))
         self.ok("begin", run, 1)
         self.assertIn("still open", self.stops(run, "begin", run, 2))
@@ -509,6 +509,134 @@ class FixAndEndTest(RunCase):
         self.assertIn("no answer yet: Q1", self.stops(run, "end", run))
         self.ok("ask", run)
         self.assertIn("no answer yet: Q1", self.stops(run, "end", run))
+
+
+class CancelTest(RunCase):
+    def work_on(self, run, number, text):
+        """Leave something in every place a Phase uses."""
+        self.write(run, "work/src/Main.vb", text)
+        self.write(run, f"work/src/sub/New{number}.vb", "new\n")
+        self.write(run, "work/notes/decisions.md", "## 1. 端数は切り捨て\n")
+        self.write(run, QUESTIONS, "## Q1 -> sato\nあ\n")
+        self.ok("ask", run)
+        self.write(run, "answer/outbox.md", "## Q1\n途中\n")
+        self.write(run, f"review/{number:02d}/report.md", "矛盾がある。\n")
+
+    def assert_kept(self, run, before, kept):
+        """Everything in the three places is in `kept`, and nothing else is."""
+        number = kept.split("/")[-1].split("-")[0]
+        expected = {}
+        for path, content in before.items():
+            for place, new in (("work/", "work/"), ("answer/", "answer/"), (f"review/{number}", "review")):
+                if path.startswith(place):
+                    expected[new + path[len(place):]] = content
+        found = snapshot(run / kept)
+        self.assertEqual({p: c for p, c in found.items() if p not in ("work", "answer")}, expected)
+
+    def test_the_first_phase(self):
+        run = self.new_run()
+        script = snapshot(run / "script")
+        self.ok("begin", run, 1)
+        opened = {p: c for p, c in snapshot(run).items() if p.startswith(("work", "answer", "review"))}
+        self.work_on(run, 1, "途中\r\n")
+        before = snapshot(run)
+        out = self.ok("cancel", run)
+        self.assertIn("Phase 1 is cancelled and kept in control/kept/01-cancelled-1", out)
+        self.assert_kept(run, before, "control/kept/01-cancelled-1")
+        self.assertEqual(snapshot(run / "work"), {"src": None})
+        self.assertEqual((snapshot(run / "answer"), snapshot(run / "review")), ({}, {}))
+        self.assertEqual(snapshot(run / "script"), script)
+        self.assertIn("no Phase is open", self.stops(run, "cancel", run))
+
+        # The same number opens again as if for the first time.
+        self.assertIn("the next Phase is 1", self.stops(run, "begin", run, 2))
+        self.ok("begin", run, 1)
+        again = {p: c for p, c in snapshot(run).items() if p.startswith(("work", "answer", "review"))}
+        self.assertEqual(set(again), set(opened))
+        self.assertEqual(json.loads(self.read(run, "control/state.json"))["asked"], [])
+        first = snapshot(run / "control/kept/01-cancelled-1")
+        self.assertIn("control/kept/01-cancelled-2", self.ok("cancel", run))
+        self.assertEqual(snapshot(run / "control/kept/01-cancelled-1"), first)
+
+        log = [json.loads(line) for line in self.read(run, "control/log.jsonl").splitlines()]
+        self.assertEqual(
+            [(e["command"], e["phase"]) for e in log],
+            [("new", None), ("begin", 1), ("ask", 1), ("cancel", 1), ("begin", 1), ("cancel", 1)],
+        )
+        self.ok("begin", run, 1)
+        self.ok("end", run)
+        self.ok("begin", run, 2)
+
+    def second_phase(self):
+        run = self.new_run()
+        self.ok("begin", run, 1)
+        self.write(run, "work/src/Main.vb", "' 見積書\r\nModule Main\r\n")
+        self.write(run, "work/src/bin/a.dll", "\x00\x01")
+        self.write(run, "work/src/old/Gone.vb", "x\n")
+        (run / "work/src/empty").mkdir()
+        self.ok("end", run)
+        return run
+
+    def test_a_later_phase(self):
+        run = self.second_phase()
+        src, closed = snapshot(run / "work/src"), snapshot(run / "control/kept/01")
+        self.ok("begin", run, 2)
+        self.work_on(run, 2, "' 直しかけ\n")
+        (run / "work/src/old/Gone.vb").unlink()
+        before = snapshot(run)
+        self.ok("cancel", run)
+        self.assertEqual(snapshot(run / "work"), {"src": None, **{f"src/{p}": c for p, c in src.items()}})
+        self.assert_kept(run, before, "control/kept/02-cancelled-1")
+        self.assertEqual(snapshot(run / "control/kept/01"), closed)
+        self.ok("begin", run, 2)
+        self.assertEqual(snapshot(run / "work/src"), src)
+        self.ok("end", run)
+        self.assertTrue((run / "control/kept/02").is_dir())
+
+    def test_a_script_that_is_already_being_changed_does_not_matter(self):
+        run = self.new_run()
+        self.ok("begin", run, 1)
+        phases = self.read(run, "script/phases.json")
+        self.write(run, "script/phases.json", phases.replace("2012-09-07", "2012-09-14"))
+        self.write(run, "script/events.jsonl", "まだ途中\n")
+        self.ok("cancel", run)
+        write_script(run, {**script_files(), "phases": json.loads(self.read(run, "script/phases.json"))})
+        self.assertIn("due 2012-09-14", self.ok("begin", run, 1))
+
+    def test_without_the_copy_of_the_code_it_stops(self):
+        run = self.second_phase()
+        self.ok("begin", run, 2)
+        shutil.rmtree(run / "control/kept/01/src")
+        self.assertIn("control/kept/01/src is gone", self.stops(run, "cancel", run))
+
+    def test_a_failed_write_is_taken_back(self):
+        run = self.second_phase()
+        self.ok("begin", run, 2)
+        self.work_on(run, 2, "' 直しかけ\n")
+        rename, calls = os.rename, []
+
+        def counting(source, target):
+            calls.append(source)
+            rename(source, target)
+
+        spare = self.tmp / "spare"
+        shutil.copytree(run, spare)
+        with mock.patch("legacylab.writing.os.rename", counting):
+            self.ok("cancel", spare)
+        steps = len(calls)
+        self.assertGreater(steps, 9)
+        for fail_at in range(1, steps + 1):
+            calls = []
+
+            def failing(source, target):
+                calls.append(source)
+                if len(calls) == fail_at:
+                    raise PermissionError("in use")
+                rename(source, target)
+
+            with self.subTest(fail_at), mock.patch("legacylab.writing.os.rename", failing):
+                self.assertIn("nothing was changed", self.stops(run, "cancel", run))
+        self.ok("cancel", run)
 
 
 class RealTimelineTest(RunCase):

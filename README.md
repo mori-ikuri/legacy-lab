@@ -8,7 +8,7 @@ Each output comes as a pair: **code + provenance** (the event timeline and the d
 
 The first release targets Japanese business systems on .NET Framework (VB.NET and C#, 2002 onward).
 
-> **Status:** Requirements approved (2026-10-30). Basic design decided (2026-11-12). Implementation in progress: the timeline commands and the run-folder commands (from `new` to `end`) work, so a system can be built Phase by Phase. The machine check for code from the future, the preview pages, and packaging do not exist yet, and no whole system has been built with the kit so far.
+> **Status:** Requirements approved (2026-10-30). Basic design decided (2026-11-12). Implementation in progress: the timeline commands and the run-folder commands (from `new` to `end`, and `cancel`) work, so a system can be built Phase by Phase. The machine check for code from the future, the preview pages, and packaging do not exist yet, and no whole system has been built with the kit so far.
 
 ## Documents
 
@@ -45,10 +45,12 @@ python -m legacylab ask ../legacy-lab-runs/sample
 python -m legacylab reply ../legacy-lab-runs/sample
 python -m legacylab fix ../legacy-lab-runs/sample
 python -m legacylab end ../legacy-lab-runs/sample
+python -m legacylab cancel ../legacy-lab-runs/sample
 ```
 
 - `new`: creates the run folder and its source SQLite. `check-script`: checks what the Scriptwriter wrote.
 - `begin`: opens a Phase and hands the Developer and the Respondent only what belongs to that time. `end`: closes it and leaves only the code.
+- `cancel`: gives up the open Phase when the script has to be changed first. Everything made in it is kept, and the code goes back to what it was before the Phase, so the same Phase can be opened again.
 - `ask`, `reply`, `fix`: carry questions, answers, and the fix request between the roles.
 - Everything handed over passes one gate. If anything is caught, the command lists every reason and changes nothing.
 
@@ -73,4 +75,4 @@ legacy-lab は、言語・年代・業種・国・規模を条件として入れ
 
 AIのエージェントに1本作らせたい人は、[instructions/run.md](instructions/run.md) を渡してください。役ごとの指示書へは、そこからたどれます。
 
-いまは実装の途中です。年表を点検して作業日で切る命令(check・index・export)と、1本の作業場をPhaseごとに進める命令(new・check-script・begin・ask・reply・fix・end)が動きます。コードに混ざった未来を拾う機械の点検・人が見る画面・梱包はまだで、この仕組みで1本を通して作ったことも、まだありません。詳しくは[要件定義](REQUIREMENTS.ja.md)、[年表の書き方](docs/timeline-format.ja.md)、[1本の作業場と、脚本の書き方](docs/run-format.ja.md)、[仕組みの設計](docs/design.ja.md)を見てください。ライセンスは、仕組み(スクリプト・指示書)がMIT、年表のデータ(`data/`)がCC BY 4.0です。
+いまは実装の途中です。年表を点検して作業日で切る命令(check・index・export)と、1本の作業場をPhaseごとに進める命令(new・check-script・begin・ask・reply・fix・end・cancel)が動きます。コードに混ざった未来を拾う機械の点検・人が見る画面・梱包はまだで、この仕組みで1本を通して作ったことも、まだありません。詳しくは[要件定義](REQUIREMENTS.ja.md)、[年表の書き方](docs/timeline-format.ja.md)、[1本の作業場と、脚本の書き方](docs/run-format.ja.md)、[仕組みの設計](docs/design.ja.md)を見てください。ライセンスは、仕組み(スクリプト・指示書)がMIT、年表のデータ(`data/`)がCC BY 4.0です。
