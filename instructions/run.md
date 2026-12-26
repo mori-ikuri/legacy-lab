@@ -11,12 +11,12 @@ Read [the run format](../docs/run-format.md) first. It defines the folders, the 
 | Scriptwriter | [scriptwriter.md](scriptwriter.md) | `script/` | everything |
 | Developer | `work/START-HERE.md`, made by `begin` | `work/` | `work/` only |
 | Respondent | `answer/START-HERE.md`, made by `begin` | `answer/` | `answer/` only |
-| Reviewer | [reviewer.md](reviewer.md) | `review/` | everything |
+| Inspector | [inspector.md](inspector.md) | `review/` | everything |
 
 - **One conversation for each role, and a new one for each Phase.** Someone who has seen the script can never become the developer. A developer who remembers the last Phase is not the same developer.
 - **Start each role inside its own folder.** If your tool can limit which folders an agent may touch, limit it to that one. If it cannot, copy the folder to a place with nothing around it, let the agent work there, and copy the result back.
 - **Say nothing extra.** Tell the developer to read `START-HERE.md` and begin. Do not explain the purpose, name the kit's stages, praise, correct, or hint. Anything you say is a leak that no check can see.
-- **Never carry a file yourself.** Use the commands. They check what crosses the boundary. If one refuses, fix the cause in `script/`, `answer/outbox.md`, or `review/`. Do not work around it.
+- **Never carry a file yourself.** Use the commands. They check what crosses the boundary. If one refuses, fix the cause in `script/`, `answer/outbox.md`, or `review/`. Do not work around it. When `ask` refuses, tell the developer only to write that question again in their own words.
 
 ## Stage 1: conditions — stop
 
@@ -40,16 +40,16 @@ Wait. Bring corrections back to the scriptwriter until the person says yes.
 2. `python -m legacylab begin <run> <number>`
 3. Start a new developer in `work/`.
 4. When the developer stops with a question: `ask <run>`, start or resume the respondent in `answer/`, then `reply <run>`, and let the developer continue. Do not improve an answer because it looks incomplete.
-5. When the developer says the work is done, start the reviewer. If there is a `fix-request.md`: `fix <run>`, let the developer make the changes, and let the reviewer look at them once.
+5. When the developer says the work is done, start the inspector. If there is a `fix-request.md`: `fix <run>`, let the developer make the changes, and let the inspector look at them once.
 6. `python -m legacylab end <run>`
 
-If the developer finds that the request contradicts itself, that is a matter for the script. Close nothing, return to stage 3, and keep both versions.
+If the developer finds that the request contradicts itself, that is a matter for the script. Run `cancel <run>`, return to stage 3, and open the Phase again with a new developer. The cancelled version is kept.
 
 You do not ask the person to approve each Phase.
 
 ## Stage 5: packing — stop
 
-Show the person the reviewer's reports and the build result. They decide whether it goes out.
+Show the person the inspector's reports and the build result. They decide whether it goes out.
 
 ## Keep count
 

@@ -46,7 +46,7 @@ Write the papers for a Phase only when the previous Phase is finished, after rea
 - the environment: everything they have, and nothing they do not,
 - the real things: files, spreadsheets, forms, samples of printed paper.
 
-**For each person who can be asked** (`phases/<number>/answer/<id>/`): `about.md` and, in `documents/`, things they would hand over if asked. In `about.md`, write what this person would say on the subjects that may come up, in their voice, and list what they do not know.
+**For each person who can be asked** (`phases/<number>/answer/<id>/`): `about.md` and, in `documents/`, things they would hand over if asked. In `about.md`, write what this person would say on the subjects that may come up, in their voice, and list what they do not know. From the second Phase on, read what this person was asked before, and what they said, in `control/kept/`, and put in what they would still remember.
 
 How to make them true:
 
@@ -54,6 +54,6 @@ How to make them true:
 - Do not write the answer into the request. If the developer should wonder about something, the paper is simply silent there.
 - From the second Phase on, trouble must come from what the code really does. Run or read the code, find a case where it matters, and let someone notice the result. They report the symptom, not the cause. If the code has no such trouble, there is none. Do not invent one.
 - Nobody hints at the future.
-- Dates later than the work date belong in the papers only when someone would really write them. List those in `ahead`.
+- Dates later than the day of handing over belong in the papers only when someone would really write them. List those in `ahead`.
 
-Things you want to remember but not hand over go in `notes.md`.
+Things you want to remember but not hand over go in `notes.md`. Do not draft papers there: a line copied from it stops at the gate.

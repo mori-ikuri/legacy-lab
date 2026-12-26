@@ -4,7 +4,7 @@ English | [日本語](run-format.ja.md)
 
 > The Japanese version is authoritative. If the two versions differ, follow the Japanese version.
 
-The shape of the run folder used to build one legacy system, and the rules for the files the Scriptwriter writes. It is written so that the Scriptwriter and the agent running one system need to read only this document. The reasoning is in the [Design](design.md), and the outside-world timeline is in the [Timeline format](timeline-format.md). Stage 1 to stage 5 refer to the five stages in the requirements (stage 1 Conditions, stage 2 World, stage 3 Timeline, stage 4 Implementation, stage 5 Packaging). The Reviewer here is the role the Design calls the Inspector. A date in parentheses is the date the rule was decided.
+The shape of the run folder used to build one legacy system, and the rules for the files the Scriptwriter writes. It is written so that the Scriptwriter and the agent running one system need to read only this document. The reasoning is in the [Design](design.md), and the outside-world timeline is in the [Timeline format](timeline-format.md). Stage 1 to stage 5 refer to the five stages in the requirements (stage 1 Conditions, stage 2 World, stage 3 Timeline, stage 4 Implementation, stage 5 Packaging). A date in parentheses is the date the rule was decided.
 
 ## The run folder
 
@@ -17,7 +17,7 @@ A run folder is created outside this repository, one for each system. `python -m
     state.json             The current Phase and work date
     log.jsonl              The record of commands (when, what, in which Phase)
     kept/01/               The decision notes, questions and answers, and a copy of the code of a closed Phase
-  script/                  Written by the Scriptwriter. The Reviewer only reads it
+  script/                  Written by the Scriptwriter. The Inspector only reads it
     source.sqlite          The outside-world timeline (the source table, with verification and sources)
     world/                 Stage 2: the world. Free text is fine. Never handed to anyone
     people.json            Stage 2: the people
@@ -33,13 +33,13 @@ A run folder is created outside this repository, one for each system. `python -m
     timeline.sqlite        The tables of what was known by the work date
     notes/questions.md     Questions and answers
     notes/decisions.md     Decision notes
-    notes/fix-request.md   The Reviewer's fix request (only when there is one)
+    notes/fix-request.md   The Inspector's fix request (only when there is one)
     src/                   The code. It stays when the Phase changes
   answer/                  The Respondent's place
     START-HERE.md          The Respondent's instructions
     inbox.md / outbox.md   Questions that arrived / answers written
     people/<person id>/    That person's papers, real things, tables, and what they were asked so far
-  review/01/               The Reviewer's report and fix request
+  review/01/               The Inspector's report and fix request
   preview/                 Pages for humans to look at
   output/                  The finished output
 ```
@@ -118,7 +118,7 @@ An array with one object per Phase, numbered in order from 1.
 | includes | Required | What changes this time (array) |
 | leaves | Required | What is left alone this time (array) |
 | questions | Optional | How many questions the Developer can ask. 5 if left out |
-| ahead | Optional | Dates later than the work date that may be written in the papers (array). E.g. `["2008-12"]` |
+| ahead | Optional | Dates later than the day of handing over that may be written in the papers (array). E.g. `["2008-12"]` |
 
 - A Phase has one work date. The Developer starts building with only what had reached them by the work date (decided 2026-12-26).
 - Dates written in code comments fall between the work date and the day of handing over.
@@ -137,15 +137,18 @@ Everything that crosses the partitions of the run folder to reach the Developer 
 | What is looked at | When it stops |
 | --- | --- |
 | 1. Origin | A file from outside the place decided for handing over (`phases/<number>/work/` or `phases/<number>/answer/<person id>/`), a symbolic link, or a file whose name starts with `.` |
-| 2. Same content | The whole content is the same as a file in a place that is not handed over (`world/`, `notes.md`, the JSON files of the script, anything in a Phase not yet opened). When handing to the Developer, files in that Phase's `answer/` are compared too |
+| 2. Same content | The whole content is the same as a file in a place that is not handed over (`world/`, `notes.md`, the JSON files of the script, anything in a Phase not yet opened). When handing to the Developer, files in that Phase's `answer/` are compared too. For `notes.md`, even one line of 20 or more characters written in it as it is stops the command |
 | 3. What is not known yet | The id or title of a row that becomes known after the work date (outside world and company) is written in it |
 | 4. What the person does not know | The id or title of a company event whose `people` does not include the receiver is written in it |
-| 5. Dates ahead | A date later than the work date is written in it. Planned dates visible as of the work date, the day of handing over, and dates listed in `ahead` pass |
+| 5. Dates ahead | A date later than the day of handing over is written in it. Planned dates visible as of the work date, and dates listed in `ahead`, pass |
 | 6. Words of today | The name of an AI, or a word from the kit's side, is written in it |
 
 - The same content as a paper of a closed Phase does not stop. This is so that a paper still at hand can be handed over again.
+- In 2, for files that can be read as text, a different kind of line ending or spaces at the ends of lines do not count as a difference. The real things in `documents/` that `reply` hands over are left out of what 2 compares with, because they are decided to be handed over when asked for.
+- In 3 and 4, files that can be read as text are compared with spaces and line breaks taken out, so that a title broken over two lines is found too.
+- 5 lets dates from the work date to the day of handing over pass because the real things of the time normally hold dates a little ahead, such as delivery dates of orders and planned meetings (decided 2026-12-26).
 - 3, 4, and 6 also search files that cannot be read as text (such as spreadsheet files), as bytes, in UTF-8, UTF-16, and the country's old character encoding (CP932 for Japan). 5 looks only at files that can be read as text. The names of files that could not be looked at are shown on screen.
-- Forms of dates looked at in 5: `2008-04-08`, `2008/4/8`, `2008.4.8`, `2008年4月8日`, `2008年4月`, `2008年`, `20080408` (an eight-digit number), `平成20年4月8日`, and `H20.4.8`. File names are looked at too.
+- Forms of dates looked at in 5: `2008-04-08`, `2008/4/8`, `2008.4.8`, `20080408` (an eight-digit number), `2008-04`, `2008/4`, `2008年4月8日`, `2008年4月`, `2008年`, `平成20年4月8日`, `平成20年4月`, `平成20年`, and `H20.4.8`. The Reiwa era (`令和`, `R`) is looked at in the same forms. File names are looked at too.
 - The instructions (START-HERE.md) are the voice of the kit, so 5 and 6 are not applied to them.
 
 ## Commands and flow
@@ -155,12 +158,14 @@ Everything that crosses the partitions of the run folder to reach the Developer 
 | `new <run>` | Takes the conditions from stage 1, creates the seven sections and `conditions.json`, and builds `source.sqlite` |
 | `check-script <run>` | Checks the script: the writing rules, the links between ids, and the order of dates. Also lists the tools that need a look |
 | `begin <run> <number>` | Opens a Phase. Checks the script, passes the gate, and lays out only the things of that time in the Developer's and the Respondent's places |
-| `ask <run>` | Carries the Developer's new questions to the Respondent's `inbox.md`. Counts them, and does not carry them past the set number |
+| `ask <run>` | Carries the Developer's new questions through the gate to the Respondent's `inbox.md`. Counts them, and does not carry them past the set number |
 | `reply <run>` | Carries the answers and real things in the Respondent's `outbox.md` through the gate to the Developer |
-| `fix <run>` | Carries the Reviewer's `review/<number>/fix-request.md` through the gate to the Developer. Once per Phase |
+| `fix <run>` | Carries the Inspector's `review/<number>/fix-request.md` through the gate to the Developer. Once per Phase |
 | `end <run>` | Closes the Phase. Leaves only `src/` and moves the rest to `control/kept/<number>/`. `src/` is also copied |
+| `cancel <run>` | Gives up the open Phase. Moves `work/`, `answer/`, and `review/<number>/` to `control/kept/<number>-cancelled-<how many times>/`, and puts `src/` back as it was before the Phase was opened |
 
 - If the run folder would be inside the repository, `new` stops without creating it.
+- `cancel` is for when work cannot go on without changing the script, such as a request that contradicts itself. After changing the script, open the same number again with `begin`. What was cancelled is kept too, not lost.
 - `check-script` does not stop when a Phase has no paper folder yet. `begin` stops when the Phase being opened has no papers.
 - `begin` works only when the previous Phase is closed and the number is next in order.
 - The review happens after the Developer finishes building and before `end`. Fixes are finished within the same Phase.
