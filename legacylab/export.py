@@ -49,16 +49,16 @@ _PLAN_COLUMNS = ("thread", "row_id", "stage", "planned", "state")
 
 
 def export(
-    source: Path, workday: str, output: Path, industry: Optional[str] = None
+    source: Path, work_date: str, output: Path, industry: Optional[str] = None
 ) -> boundary.Selection:
     """Write the worker's table for a work date. Returns what was selected.
 
     Refuses when output already exists.
     """
     try:
-        day = boundary.parse_day(workday)
+        day = boundary.parse_day(work_date)
     except ValueError as error:
-        raise Refused(f"workday: {error}") from None
+        raise Refused(f"work date: {error}") from None
     if industry is not None and not is_isic_code(industry):
         raise Refused(f"industry must be an ISIC Rev.4 code such as C or C10, got {industry!r}")
     if Path(output).exists():
@@ -67,7 +67,7 @@ def export(
 
     def fill(conn: sqlite3.Connection) -> None:
         conn.executescript(WORKER_SCHEMA)
-        conn.execute("INSERT INTO meta (key, value) VALUES ('workday', ?)", (day.isoformat(),))
+        conn.execute("INSERT INTO meta (key, value) VALUES ('work_date', ?)", (day.isoformat(),))
         columns = boundary.WORKER_COLUMNS
         conn.executemany(
             f"INSERT INTO events ({', '.join(columns)}) "

@@ -73,9 +73,9 @@ def known_on(known: str) -> datetime.date:
     return parse_period(known).last
 
 
-def is_known_by(known: str, workday: datetime.date) -> bool:
+def is_known_by(known: str, work_date: datetime.date) -> bool:
     """A row is visible on a work date when known <= work date."""
-    return known_on(known) <= workday
+    return known_on(known) <= work_date
 
 
 def in_known_order(items: Iterable[T], known_of: Callable[[T], str]) -> List[T]:
@@ -219,7 +219,7 @@ class PlanNote:
 
 @dataclass(frozen=True)
 class Selection:
-    workday: datetime.date
+    work_date: datetime.date
     rows: list  # worker rows, in timeline order
     plans: list  # Plan objects, by thread
     left_out: list  # ids of visible rows left out because they are unverified
@@ -227,7 +227,7 @@ class Selection:
 
 
 def select(
-    rows: Sequence[Mapping], workday: datetime.date, industry: Optional[str] = None
+    rows: Sequence[Mapping], work_date: datetime.date, industry: Optional[str] = None
 ) -> Selection:
     """Choose what a worker may see on a work date.
 
@@ -239,7 +239,7 @@ def select(
     visible = [
         row
         for row in rows
-        if is_known_by(row["known"], workday)
+        if is_known_by(row["known"], work_date)
         and matches_industry(row["industries"], industry)
     ]
     handed = [row for row in visible if row["status"] == "verified"]
@@ -250,7 +250,7 @@ def select(
         if plans.get(thread) != plan:
             notes.append(PlanNote(thread, plan.row_id, plans.get(thread)))
     return Selection(
-        workday=workday,
+        work_date=work_date,
         rows=[worker_row(row) for row in handed],
         plans=list(plans.values()),
         left_out=left_out,

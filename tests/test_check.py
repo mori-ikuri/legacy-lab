@@ -32,6 +32,14 @@ def _edit(fn):
     return change
 
 
+def _tech(index, key, value):
+    return _edit(lambda files: files[W03][index]["tech"].__setitem__(key, value))
+
+
+def _marker(key, value):
+    return _edit(lambda files: files[W03][0]["tech"]["markers"][0].__setitem__(key, value))
+
+
 def _dup_key_line():
     row = sample()[JP12][0]
     row["id"] = "jp-2012-dup-key"
@@ -74,6 +82,19 @@ CASES = [
         "world-2003-tool11-eos-plan",
         "already on world-2003-tool11",
     ),
+    ("no industries", _set(JP12, 0, "industries", []), JP12, 1, "jp-2012-tax-law", "industries must be a non-empty list"),
+    ("industry twice", _set(JP12, 1, "industries", ["C10", "C10"]), JP12, 2, "jp-2012-maker-rule", "industries: 'C10' appears twice"),
+    ("area twice", _set(JP12, 0, "areas", ["sales", "sales"]), JP12, 1, "jp-2012-tax-law", "areas: 'sales' appears twice"),
+    ("tech not an object", _set(W03, 1, "tech", "dotnet-framework 1.1"), W03, 2, "world-2003-tool11-eos-plan", "tech must be an object"),
+    ("tech with an unknown field", _tech(1, "edition", "x"), W03, 2, "world-2003-tool11-eos-plan", "tech: unknown field 'edition'"),
+    ("tech without version", _edit(lambda f: f[W03][1]["tech"].__delitem__("version")), W03, 2, "world-2003-tool11-eos-plan", "tech.version must be"),
+    ("empty version", _tech(1, "version", " "), W03, 2, "world-2003-tool11-eos-plan", "tech.version must be"),
+    ("empty markers", _tech(1, "markers", []), W03, 2, "world-2003-tool11-eos-plan", "tech.markers must be a non-empty list"),
+    ("marker not an object", _tech(0, "markers", ["async"]), W03, 1, "world-2003-tool11", "tech.markers[1] must be an object"),
+    ("marker with an unknown field", _marker("note", "x"), W03, 1, "world-2003-tool11", "tech.markers[1]: unknown field 'note'"),
+    ("empty marker name", _marker("name", ""), W03, 1, "world-2003-tool11", "tech.markers[1].name must be"),
+    ("empty marker pattern", _marker("pattern", ""), W03, 1, "world-2003-tool11", "tech.markers[1].pattern must be"),
+    ("marker pattern not a regular expression", _marker("pattern", "\\b(async"), W03, 1, "world-2003-tool11", "tech.markers[1].pattern is not a regular expression"),
     # Dates
     ("known form", _set(JP12, 0, "known", "2012/08/10"), JP12, 1, "jp-2012-tax-law", "known:"),
     ("known no such day", _set(JP12, 0, "known", "2012-02-30"), JP12, 1, "jp-2012-tax-law", "no such day"),
@@ -95,6 +116,11 @@ CASES = [
     ("verified row without verified", _drop(JP12, 0, "verified"), JP12, 1, "jp-2012-tax-law", "must have verified"),
     ("verified without by", _set(JP12, 0, "verified", {"on": "2026-10-30"}), JP12, 1, "jp-2012-tax-law", "missing by"),
     ("verified on a month", _set(JP12, 0, "verified", {"on": "2026-10", "by": "x"}), JP12, 1, "jp-2012-tax-law", "verified.on"),
+    ("source twice", _set(JP12, 0, "sources", ["https://example.org/a", "https://example.org/a"]), JP12, 1, "jp-2012-tax-law", "sources: 'https://example.org/a' appears twice"),
+    ("verified not an object", _set(JP12, 0, "verified", "2026-10-30"), JP12, 1, "jp-2012-tax-law", "verified must be an object"),
+    ("verified with an unknown field", _set(JP12, 0, "verified", {"on": "2026-10-30", "by": "x", "how": "y"}), JP12, 1, "jp-2012-tax-law", "verified: unknown field 'how'"),
+    ("verified without on", _set(JP12, 0, "verified", {"by": "x"}), JP12, 1, "jp-2012-tax-law", "missing on"),
+    ("empty by", _set(JP12, 0, "verified", {"on": "2026-10-30", "by": " "}), JP12, 1, "jp-2012-tax-law", "verified.by must be"),
     ("unverified row with verified", _set(JP13, 0, "verified", {"on": "2026-10-30", "by": "x"}), JP13, 1, "jp-2013-tax-delay", "must not have verified"),
 ]
 

@@ -282,6 +282,11 @@ def _check_marker(number: int, marker: object, found: List[str]) -> None:
         value = marker.get(key)
         if not (isinstance(value, str) and value.strip()):
             found.append(f"{where}.{key} must be a non-empty string")
+        elif key == "pattern":
+            try:
+                re.compile(value)
+            except (re.error, OverflowError, RecursionError) as error:
+                found.append(f"{where}.pattern is not a regular expression ({error})")
 
 
 def _no_repeats(field: str, values: list, found: List[str]) -> None:

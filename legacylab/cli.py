@@ -58,7 +58,7 @@ def _parser() -> argparse.ArgumentParser:
         help="write a worker's SQLite with only what was known on a work date",
     )
     p.add_argument("--source", type=Path, required=True, help="source SQLite written by index")
-    p.add_argument("--workday", required=True, help="work date, YYYY-MM-DD")
+    p.add_argument("--work-date", required=True, help="work date, YYYY-MM-DD")
     p.add_argument("--output", type=Path, required=True, help="new SQLite file to write")
     p.add_argument(
         "--industry",
@@ -109,7 +109,7 @@ def _index(args: argparse.Namespace, out: TextIO) -> int:
 
 
 def _export(args: argparse.Namespace, out: TextIO) -> int:
-    selection = export(args.source, args.workday, args.output, args.industry)
+    selection = export(args.source, args.work_date, args.output, args.industry)
     for row_id in selection.left_out:
         print(f"left out (unverified): {row_id}", file=out)
     for note in selection.plan_notes:
@@ -123,7 +123,7 @@ def _export(args: argparse.Namespace, out: TextIO) -> int:
             file=out,
         )
     print(
-        f"export: workday {selection.workday.isoformat()}: wrote {len(selection.rows)} rows "
+        f"export: work date {selection.work_date.isoformat()}: wrote {len(selection.rows)} rows "
         f"and {len(selection.plans)} plans to {args.output}",
         file=out,
     )

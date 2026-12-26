@@ -25,7 +25,7 @@ Python 3.10 or later, standard library only; nothing to install. Run from the re
 ```
 python -m legacylab check
 python -m legacylab index --country jp --output ../legacy-lab-runs/sample/script/source.sqlite
-python -m legacylab export --source ../legacy-lab-runs/sample/script/source.sqlite --workday 2008-04-01 --industry C --output ../legacy-lab-runs/sample/work/timeline.sqlite
+python -m legacylab export --source ../legacy-lab-runs/sample/script/source.sqlite --work-date 2008-04-01 --industry C --output ../legacy-lab-runs/sample/work/timeline.sqlite
 ```
 
 - `check`: checks that the timeline in `data/events/` follows the [Timeline format](docs/timeline-format.md). Every problem is listed as `file:line: id: problem`, and the exit code is 1 if there is any.
