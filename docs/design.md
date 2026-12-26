@@ -120,8 +120,8 @@ legacy-lab/
   REQUIREMENTS*.md       Requirements
   data/events/           The authoritative timeline
   legacylab/             The Python kit (standard library only)
-  instructions/          Instructions for the Scriptwriter, Developer, Respondent, and Inspector
-  templates/             Templates for the output's README and build
+  instructions/          Instructions for the agent running one system, and for the Scriptwriter, Developer, Respondent, and Inspector
+  templates/             Templates for the output's README and build (not made yet)
   tests/                 Tests for the kit
   docs/                  Rule documents
   .github/workflows/     Automatic pull request checks and tests for the kit
@@ -134,6 +134,8 @@ legacy-lab/
 ### Run folder
 
 A run folder is created outside the repository, one for each system (e.g. `legacy-lab-runs/<system-name>/`). Its location is given to the kit through settings. This keeps the whole timeline and the scenario out of the Developer's reach. A place that is out of reach is more reliable than a promise not to look.
+
+The detailed shape, how to write the script files, the gate, and the commands are in [Run folder and script format](run-format.md).
 
 | Section | Contents | Used by |
 | --- | --- | --- |
@@ -155,6 +157,7 @@ A run folder is created outside the repository, one for each system (e.g. `legac
 docs/
   timeline-format.ja.md / timeline-format.md   The timeline format (chapter 1). The entry point for people sending pull requests
   design.ja.md / design.md                     The design of the kit (chapters 2 to 4)
+  run-format.ja.md / run-format.md             The run folder and script format. The entry point for the Scriptwriter and the agent running one system
 ```
 
 - The Japanese version is authoritative, and the top of the English version says that the Japanese version is authoritative. The timeline format is a separate file so that people sending pull requests need to read only that file. The same rule is not written in two places.
