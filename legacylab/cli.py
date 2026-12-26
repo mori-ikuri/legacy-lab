@@ -7,9 +7,11 @@ import sys
 from pathlib import Path
 from typing import List, Optional, TextIO
 
+from . import run
 from .check import check
 from .export import export
 from .index import build
+from .script import check_script
 from .timeline import DEFAULT_DATA_DIR, display_path
 from .writing import Refused
 
@@ -64,6 +66,32 @@ def _parser() -> argparse.ArgumentParser:
         "--industry",
         help="the company's ISIC Rev.4 code, such as C or C10 (default: all industries)",
     )
+
+    def on_run(name: str, text: str) -> argparse.ArgumentParser:
+        p = commands.add_parser(name, help=text)
+        p.add_argument("run", type=Path, help="the run folder")
+        return p
+
+    p = on_run("new", "create a run folder for one system, outside this repository")
+    p.add_argument("--country", required=True, help="two-letter country code, such as jp")
+    p.add_argument("--industry", required=True, help="ISIC Rev.4 code, such as C or C10")
+    p.add_argument("--language", required=True, help="language to build in, such as vbnet")
+    p.add_argument("--from", dest="first", type=int, required=True, help="first year")
+    p.add_argument("--to", dest="last", type=int, required=True, help="last year")
+    p.add_argument("--scale", required=True, help="size, and a few words about the company")
+    p.add_argument(
+        "--data",
+        type=Path,
+        default=DEFAULT_DATA_DIR,
+        help="timeline folder (default: data/events of this repository)",
+    )
+    on_run("check-script", "check that the script follows the format")
+    p = on_run("begin", "open a Phase and hand over what belongs to its time")
+    p.add_argument("number", type=int, help="number of the Phase")
+    on_run("ask", "carry the Developer's new questions to the Respondent")
+    on_run("reply", "carry the Respondent's answers to the Developer")
+    on_run("fix", "carry the Reviewer's fix request to the Developer")
+    on_run("end", "close the Phase, leaving only the code")
     return parser
 
 
@@ -84,7 +112,13 @@ def main(
             return _check(args, stdout)
         if args.command == "index":
             return _index(args, stdout)
-        return _export(args, stdout)
+        if args.command == "export":
+            return _export(args, stdout)
+        if args.command == "check-script":
+            return _check_script(args, stdout)
+        for line in _on_run(args):
+            print(line, file=stdout)
+        return 0
     except Refused as error:
         print(f"error: {error}", file=stderr)
         return 1
@@ -128,3 +162,35 @@ def _export(args: argparse.Namespace, out: TextIO) -> int:
         file=out,
     )
     return 0
+
+
+def _check_script(args: argparse.Namespace, out: TextIO) -> int:
+    result = check_script(args.run)
+    for violation in result.violations:
+        print(violation, file=out)
+    for tool in result.needs_look:
+        print(f"needs a look: {tool}", file=out)
+    if result.violations:
+        print(f"check-script: {len(result.violations)} problem(s)", file=out)
+        return 1
+    print("check-script: no problems", file=out)
+    return 0
+
+
+def _on_run(args: argparse.Namespace) -> List[str]:
+    if args.command == "new":
+        return run.new(
+            args.run,
+            args.data,
+            country=args.country,
+            industry=args.industry,
+            language=args.language,
+            first_year=args.first,
+            last_year=args.last,
+            scale=args.scale,
+        )
+    if args.command == "begin":
+        return run.begin(args.run, args.number)
+    return {"ask": run.ask, "reply": run.reply, "fix": run.fix, "end": run.end}[args.command](
+        args.run
+    )

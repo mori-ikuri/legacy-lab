@@ -6,6 +6,7 @@ authoritative). Dates are read by legacylab.boundary.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -139,22 +140,24 @@ def display_path(path: Path) -> str:
 @dataclass(frozen=True)
 class Violation:
     file: str
-    line: int
+    line: Optional[int]  # None for a file that is not read line by line
     row_id: str
     message: str
 
     def __str__(self) -> str:
+        if self.line is None:
+            return f"{self.file}: {self.row_id}: {self.message}"
         return f"{self.file}:{self.line}: {self.row_id}: {self.message}"
 
 
 @dataclass
 class Row:
-    """One parsed line of a timeline file."""
+    """One parsed line of a timeline file, or of the company events."""
 
     file: str
     line: int
     timeline: str
-    year: int
+    year: Optional[int]  # the year of the file; None for the company events
     data: dict
 
     @property
@@ -208,7 +211,7 @@ def read_timelines(
                     )
                 )
                 continue
-            _read_file(path, entry.name, int(match.group(1)), rows, problems)
+            read_jsonl(path, entry.name, int(match.group(1)), rows, problems)
     if wanted is not None:
         for name in sorted(wanted):
             if not (data_dir / name).is_dir():
@@ -222,10 +225,45 @@ def _ignored(path: Path) -> bool:
     return path.name.startswith(".") or path.name in IGNORED_NAMES
 
 
-def _read_file(
-    path: Path, timeline: str, year: int, rows: List[Row], problems: List[Violation]
+def fingerprint(data_dir: Path, timelines: Iterable[str]) -> str:
+    """The SHA-256 of the timeline files. Line endings do not change it, so
+    it is the same on every system the repository is checked out on."""
+    digest = hashlib.sha256()
+    for name in sorted(timelines):
+        for path in sorted((Path(data_dir) / name).glob("*.jsonl"), key=lambda p: p.name):
+            content = path.read_bytes().replace(b"\r\n", b"\n")
+            line = f"{hashlib.sha256(content).hexdigest()}  {name}/{path.name}\n"
+            digest.update(line.encode("utf-8"))
+    return digest.hexdigest()
+
+
+def load_json(text: str) -> Tuple[object, List[str]]:
+    """Parse JSON. Returns the value and the fields that appear twice in one
+    object. Raises ValueError when the text is not JSON."""
+    duplicates: List[str] = []
+
+    def keep_pairs(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                duplicates.append(key)
+            obj[key] = value
+        return obj
+
+    return json.loads(text, object_pairs_hook=keep_pairs), duplicates
+
+
+def read_jsonl(
+    path: Path,
+    timeline: str,
+    year: Optional[int],
+    rows: List[Row],
+    problems: List[Violation],
+    shown: Optional[str] = None,
 ) -> None:
-    shown = display_path(path)
+    """Read a file with one JSON object per line."""
+    if shown is None:
+        shown = display_path(path)
     raw = path.read_bytes()
     if raw.startswith(b"\xef\xbb\xbf"):
         problems.append(Violation(shown, 1, "-", "file starts with a UTF-8 byte order mark"))
@@ -244,18 +282,8 @@ def _read_file(
         if not text.strip():
             problems.append(Violation(shown, number, "-", "empty line"))
             continue
-        duplicates: List[str] = []
-
-        def keep_pairs(pairs):
-            obj = {}
-            for key, value in pairs:
-                if key in obj:
-                    duplicates.append(key)
-                obj[key] = value
-            return obj
-
         try:
-            data = json.loads(text, object_pairs_hook=keep_pairs)
+            data, duplicates = load_json(text)
         except ValueError as error:
             problems.append(Violation(shown, number, "-", f"line is not valid JSON ({error})"))
             continue

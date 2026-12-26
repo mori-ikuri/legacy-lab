@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Sequence, Tuple
 from urllib.parse import parse_qsl, urlsplit
 
 from . import boundary
@@ -49,7 +49,7 @@ TRACKING_PARAMETERS = frozenset(
     }
 )
 
-_SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 
 
 @dataclass(frozen=True)
@@ -63,38 +63,49 @@ def check(data_dir: Path) -> CheckResult:
     rows, violations = read_timelines(data_dir)
     for row in rows:
         violations.extend(check_row(row))
-    violations.extend(_check_ids(rows))
+    violations.extend(check_ids(rows))
     violations.extend(_check_markers(rows))
     return CheckResult(len(rows), sorted(violations, key=lambda v: (v.file, v.line)))
 
 
 def check_row(row: Row) -> List[Violation]:
     found: List[str] = []
+    check_event(row, FIELDS, REQUIRED_FIELDS, found)
+    _check_certainty(row.data, found)
+    _check_tech(row.data, found)
+    return [row.violation(message) for message in found]
+
+
+def check_event(
+    row: Row, fields: Sequence[str], required: Sequence[str], found: List[str]
+) -> None:
+    """The rules that the outside world and the company events share."""
     data = row.data
-
-    for key in data:
-        if key not in FIELDS:
-            found.append(f"unknown field {key!r}")
-    for key in REQUIRED_FIELDS:
-        if key not in data:
-            hint = " (write null for an empty date)" if key == "occurred" else ""
-            found.append(f"missing field {key!r}{hint}")
-
+    check_fields(data, fields, required, found)
     _check_id(row, found)
     _check_thread(data, found)
     _check_words(data, found)
     _check_dates(row, found)
     _check_where(data, found)
-    _check_certainty(data, found)
-    _check_tech(data, found)
-    return [row.violation(message) for message in found]
+
+
+def check_fields(
+    data: dict, fields: Sequence[str], required: Sequence[str], found: List[str]
+) -> None:
+    for key in data:
+        if key not in fields:
+            found.append(f"unknown field {key!r}")
+    for key in required:
+        if key not in data:
+            hint = " (write null for an empty date)" if key == "occurred" else ""
+            found.append(f"missing field {key!r}{hint}")
 
 
 def _check_id(row: Row, found: List[str]) -> None:
     row_id = row.data.get("id")
     if "id" not in row.data:
         return
-    pattern = re.escape(row.timeline) + r"-[0-9]{4}-" + _SLUG
+    pattern = re.escape(row.timeline) + r"-[0-9]{4}-" + SLUG
     if not (isinstance(row_id, str) and re.fullmatch(pattern, row_id)):
         found.append(f"id must look like {row.timeline}-<year>-<short-name>, got {row_id!r}")
 
@@ -102,7 +113,7 @@ def _check_id(row: Row, found: List[str]) -> None:
 def _check_thread(data: dict, found: List[str]) -> None:
     if "thread" in data:
         thread = data["thread"]
-        if not (isinstance(thread, str) and re.fullmatch(_SLUG, thread)):
+        if not (isinstance(thread, str) and re.fullmatch(SLUG, thread)):
             found.append(f"thread must be lowercase words joined by '-', got {thread!r}")
 
 
@@ -113,11 +124,15 @@ def _check_words(data: dict, found: List[str]) -> None:
         found.append(f"stage must be one of {', '.join(STAGES)}, got {data['stage']!r}")
     for key in ("title", "impact"):
         if key in data:
-            value = data[key]
-            if not (isinstance(value, str) and value.strip()):
-                found.append(f"{key} must be a non-empty string")
-            elif "\n" in value or "\r" in value:
-                found.append(f"{key} must be one line")
+            check_line(key, data[key], found)
+
+
+def check_line(name: str, value: object, found: List[str]) -> None:
+    """A text of one line that is not empty."""
+    if not (isinstance(value, str) and value.strip()):
+        found.append(f"{name} must be a non-empty string")
+    elif "\n" in value or "\r" in value:
+        found.append(f"{name} must be one line")
 
 
 def _check_dates(row: Row, found: List[str]) -> None:
@@ -130,7 +145,7 @@ def _check_dates(row: Row, found: List[str]) -> None:
             known_ok = True
         except ValueError as error:
             found.append(f"known: {error}")
-    if known_ok and not boundary.is_in_year(known, row.year):
+    if known_ok and row.year is not None and not boundary.is_in_year(known, row.year):
         found.append(f"known {known} is not in {row.year}, the year of the file")
 
     if "occurred" not in data:
@@ -169,16 +184,19 @@ def _check_where(data: dict, found: List[str]) -> None:
             for code in industries:
                 if code != "*" and not is_isic_code(code):
                     found.append(f"industries: {code!r} is not '*' or an ISIC Rev.4 code")
-            _no_repeats("industries", industries, found)
+            check_no_repeats("industries", industries, found)
     if "areas" in data:
-        areas = data["areas"]
-        if not (isinstance(areas, list) and areas):
-            found.append("areas must be a non-empty list")
-        else:
-            for area in areas:
-                if area not in AREAS:
-                    found.append(f"areas: {area!r} is not one of the 10 areas")
-            _no_repeats("areas", areas, found)
+        check_areas(data["areas"], found)
+
+
+def check_areas(areas: object, found: List[str]) -> None:
+    if not (isinstance(areas, list) and areas):
+        found.append("areas must be a non-empty list")
+        return
+    for area in areas:
+        if area not in AREAS:
+            found.append(f"areas: {area!r} is not one of the 10 areas")
+    check_no_repeats("areas", areas, found)
 
 
 def _check_certainty(data: dict, found: List[str]) -> None:
@@ -191,7 +209,7 @@ def _check_certainty(data: dict, found: List[str]) -> None:
                 problem = _source_problem(url)
                 if problem:
                     found.append(f"sources: {problem}")
-            _no_repeats("sources", sources, found)
+            check_no_repeats("sources", sources, found)
 
     status = data.get("status")
     if "status" in data and status not in STATUSES:
@@ -289,7 +307,7 @@ def _check_marker(number: int, marker: object, found: List[str]) -> None:
                 found.append(f"{where}.pattern is not a regular expression ({error})")
 
 
-def _no_repeats(field: str, values: list, found: List[str]) -> None:
+def check_no_repeats(field: str, values: list, found: List[str]) -> None:
     seen = set()
     for value in values:
         if isinstance(value, str):
@@ -298,7 +316,8 @@ def _no_repeats(field: str, values: list, found: List[str]) -> None:
             seen.add(value)
 
 
-def _check_ids(rows: List[Row]) -> List[Violation]:
+def check_ids(rows: List[Row]) -> List[Violation]:
+    """No id is used twice."""
     first: Dict[str, Row] = {}
     found = []
     for row in rows:
