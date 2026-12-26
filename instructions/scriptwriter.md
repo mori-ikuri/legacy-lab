@@ -15,7 +15,7 @@ Write the company as someone who has worked there would describe it.
 - **What is already there.** Old systems, exports nobody can explain, vendors that are gone, macros.
 - **The people.** Give each one a job, a way of talking, things they know well, and things they do not know. Nobody knows everything. Two people may understand the same word differently.
 - **The developer.** Where they came from, how they learned, what they can do, what they have heard of but never used, how they start a piece of work, what habits they have and why, what else their day is full of, whom they can turn to. Skills belong to the date: check them against what existed.
-- **Their earlier code.** The strongest style guide is real code by this person. Write a small earlier program, complete enough to show naming, comments, error handling, data access, and file layout, and hand it over with the first Phase.
+- **Their earlier code.** The strongest style guide is real code by this person. Write a small earlier program, complete enough to show naming, comments, error handling, data access, and file layout. Put it in `phases/01/work/` now; it is handed over with the first Phase. Everything built later copies it, so project settings, file formats, and encodings must be what the tools of that date produce by themselves, unless this person had a reason to change them.
 - **The tools.** Record each tool the company uses as an event with `tool`, and give the timeline row that shows it was available. If you cannot find one, set `basis` to `null` and leave it for the human to see.
 
 Everything is fictional. Never model a real company, person, or project. Real product names from the period are used as they were.
@@ -53,6 +53,7 @@ How to make them true:
 - Let real papers speak for themselves. A file exported by an old system has no heading row and no explanation. Do not point at the odd rows.
 - Do not write the answer into the request. If the developer should wonder about something, the paper is simply silent there.
 - From the second Phase on, trouble must come from what the code really does. Run or read the code, find a case where it matters, and let someone notice the result. They report the symptom, not the cause. If the code has no such trouble, there is none. Do not invent one.
+- Give parts, slips, and codes numbers that cannot be read as a date. The gate stops at `2008-4` or `20080408`.
 - Nobody hints at the future.
 - Dates later than the day of handing over belong in the papers only when someone would really write them. List those in `ahead`.
 

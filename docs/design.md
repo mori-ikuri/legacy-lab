@@ -93,6 +93,7 @@ The Inspector looks from outside the work date. In exchange for being allowed to
 3. If anything needs fixing, hand a fix request to the Developer, and fix it within that phase.
 4. The Inspector looks again only at what was fixed.
 
+- Before the first phase starts, the Inspector looks once at only the program the Developer wrote earlier, because it is the model for the code that follows. The Scriptwriter makes the fixes (decided 2026-12-26).
 - At most one round trip of fixes. Anything that remains after the second look is left as it is and written in the stage 5 report. This keeps the check from running on endlessly and inflating AI usage.
 - At stage 5, a script gathers the per-phase reports and shows them to the human. The human checkpoints stay at stages 1, 3, and 5; none are added.
 - Whether a final end-to-end check of the whole is needed, and how much AI the Inspector uses, are measured on the first run. If it is too heavy, change to a form such as reviewing everything together at stage 5.

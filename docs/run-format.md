@@ -128,6 +128,8 @@ An array with one object per Phase, numbered in order from 1.
 - What is placed in `work/` goes into the Developer's `work/papers/` as it is. Put in everything the Developer has at hand at that time. Papers from the previous Phase do not stay automatically, so anything that should still be at hand is placed again.
 - `answer/<person id>/` must hold `about.md` (what the person knows, how they talk, and what they do not know). Real things they can hand over when asked go in `documents/`. The folder names are the same as the ids of the respondents who are with the company on that work date.
 - Papers are written in the language of the country settled at stage 1. They are written as if by someone of the time, and hold no words from the kit's side, such as AI, script, or Phase.
+- The program the Developer wrote earlier (the model to follow) is written at stage 2 and placed in `phases/01/work/`. The other papers are added at stage 4 (decided 2026-12-26).
+- Part numbers, slip numbers, and other numbers are not given a form that can be read as a date (`2008-4`, `20080408`, and so on), because 5 of the gate stops them.
 - Papers for the second and later Phases are written after the code of the previous Phase exists, and after reading it.
 
 ## The gate
@@ -148,7 +150,8 @@ Everything that crosses the partitions of the run folder to reach the Developer 
 - In 3 and 4, files that can be read as text are compared with spaces and line breaks taken out, so that a title broken over two lines is found too.
 - 5 lets dates from the work date to the day of handing over pass because the real things of the time normally hold dates a little ahead, such as delivery dates of orders and planned meetings (decided 2026-12-26).
 - 3, 4, and 6 also search files that cannot be read as text (such as spreadsheet files), as bytes, in UTF-8, UTF-16, and the country's old character encoding (CP932 for Japan). 5 looks only at files that can be read as text. The names of files that could not be looked at are shown on screen.
-- Forms of dates looked at in 5: `2008-04-08`, `2008/4/8`, `2008.4.8`, `20080408` (an eight-digit number), `2008-04`, `2008/4`, `2008年4月8日`, `2008年4月`, `2008年`, `平成20年4月8日`, `平成20年4月`, `平成20年`, and `H20.4.8`. The Reiwa era (`令和`, `R`) is looked at in the same forms. File names are looked at too.
+- Forms of dates looked at in 5: `2008-04-08`, `2008/4/8`, `2008.4.8`, `20080408` (an eight-digit number), `2008-04`, `2008/4`, `2008年4月8日`, `2008年4月`, `2008年`, `平成20年4月8日`, `平成20年4月`, `平成20年`, and `H20.4.8`. The Reiwa era (`令和`, `R`) is looked at in the same forms. The first year of an era, written `平成元年` or `令和元年`, is looked at too. File names are looked at too.
+- In 5, a form that is only digits, with no `年` and no era name, counts as a date only when the year is from 1900 to 2049, so that part numbers and other numbers are not taken for dates (decided 2026-12-26).
 - The instructions (START-HERE.md) are the voice of the kit, so 5 and 6 are not applied to them.
 
 ## Commands and flow
@@ -166,10 +169,10 @@ Everything that crosses the partitions of the run folder to reach the Developer 
 
 - If the run folder would be inside the repository, `new` stops without creating it.
 - `cancel` is for when work cannot go on without changing the script, such as a request that contradicts itself. After changing the script, open the same number again with `begin`. What was cancelled is kept too, not lost.
-- `check-script` does not stop when a Phase has no paper folder yet. `begin` stops when the Phase being opened has no papers.
+- `check-script` does not stop when papers are missing from a Phase that is not opened yet. It shows what is missing on screen as "not there yet". `begin` stops unless all the papers of the Phase being opened are there.
 - `begin` works only when the previous Phase is closed and the number is next in order.
 - The review happens after the Developer finishes building and before `end`. Fixes are finished within the same Phase.
-- `end` stops when a question has no answer yet. It writes the number of files and lines in `src/`, the number of questions, and the number of decisions to `log.jsonl`, and empties the Respondent's place.
+- `end` stops when a question has no answer yet, or when there is a link in `src/`. It writes the number of files and lines in `src/`, the number of questions, and the number of decisions to `log.jsonl`, and empties the Respondent's place.
 
 ### Tables handed to the Developer (work/timeline.sqlite)
 
