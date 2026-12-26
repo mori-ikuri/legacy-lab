@@ -46,7 +46,7 @@ Write the papers for a Phase only when the previous Phase is finished, after rea
 - the environment: everything they have, and nothing they do not,
 - the real things: files, spreadsheets, forms, samples of printed paper.
 
-**For each person who can be asked** (`phases/<number>/answer/<id>/`): `about.md` and, in `documents/`, things they would hand over if asked. If a paper says where a file is kept or who has it, the developer will ask for that file, so put it there too. In `about.md`, write what this person would say on the subjects that may come up, in their voice, and list what they do not know. From the second Phase on, read what this person was asked before, and what they said, in `control/kept/`, and put in what they would still remember.
+**For each person who can be asked** (`phases/<number>/answer/<id>/`): `about.md` and, in `documents/`, things they would hand over if asked. If a paper says where something is kept or who has it (a file, a printout, a form), the developer will ask for it, so put it there too. In `about.md`, write what this person would say on the subjects that may come up, in their voice, and list what they do not know. From the second Phase on, read what this person was asked before, and what they said, in `control/kept/`, and put in what they would still remember.
 
 How to make them true:
 
