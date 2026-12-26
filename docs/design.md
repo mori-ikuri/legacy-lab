@@ -52,6 +52,7 @@ A contradiction that cannot be fixed without changing the stage 3 framework goes
 
 - The work date is set by the lab. After filtering by date, filter further by each person's responsibilities and what they know. References and materials handed over when needed pass through the same boundary.
 - The source DB, the whole timeline, future materials, and the Scriptwriter's internal notes are never passed to the workspace folder of the Developer and the Respondent. Check the list of distributed files, dates, references, and scenario contamination before starting the Developer.
+- The tables handed to the Developer and the Respondent do not include the source URLs, the verification status, the date and person of verification, or the markers. The date and person of verification belong to the present day, the sources point to pages written in later times, and the markers are the answers of the check (decided 2026-12-26).
 - The Developer records decisions, reasons, options considered, and the scope of impact in the decision notes. At stage 5, the check report and the build results are shown to the human, and the code, timeline, and decision notes are bundled as one set.
 
 ### What to measure on the first run
@@ -124,7 +125,7 @@ legacy-lab/
   tests/                 Tests for the kit
   docs/                  Rule documents
   .github/workflows/     Automatic pull request checks and tests for the kit
-  LICENSE・CITATION.cff  License and citation
+  LICENSE, CITATION.cff  License and citation
 ```
 
 - The work-date boundary rules live in one place in legacylab/, and the index, the export to the workspace folder, the contamination check, the fix-request check, and the HTML for humans all use them. If the same rules were written several times, a single mismatch would leak the future.
