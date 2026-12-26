@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 import unittest
 from unittest import mock
 
@@ -227,8 +228,8 @@ class OrderTest(RunCase):
             script["papers"] = {k: v for k, v in script["papers"].items() if not k.startswith("phases/")}
 
         run = self.new_run(change)
-        self.ok("check-script", run)
-        self.assertIn("no papers for Phase 1", self.stops(run, "begin", run, 1))
+        self.assertIn("not there yet: script/phases/01: no papers for Phase 1", self.ok("check-script", run))
+        self.assertIn("script/phases/01/work: no papers", self.stops(run, "begin", run, 1))
 
     def test_a_broken_script_does_not_open(self):
         run = self.new_run(lambda s: s["events"][0].pop("impact"))
@@ -509,6 +510,58 @@ class FixAndEndTest(RunCase):
         self.assertIn("no answer yet: Q1", self.stops(run, "end", run))
         self.ok("ask", run)
         self.assertIn("no answer yet: Q1", self.stops(run, "end", run))
+
+
+class LinkTest(RunCase):
+    """A link in src/ stops end. cancel works, and leaves its target alone."""
+
+    def check(self, make_link):
+        run, outside = self.new_run(), self.new_dir(f"outside{self.count}")
+        self.write(outside, "sub/a.vb", "x\n")
+        self.ok("begin", run, 1)
+        self.write(run, "work/src/Main.vb", "x\n")
+        (run / "work/src/deep").mkdir()
+        links = [run / "work/src/deep/one", run / "work/src/two"]
+        for link in links:
+            make_link(link, outside / "sub")
+        try:
+            before, target = snapshot(run), snapshot(outside)
+            err = self.stops(run, "end", run)
+            self.assertEqual(
+                err.splitlines(),
+                [
+                    "error: these are links; only real files can be kept as the code:",
+                    "  work/src/deep/one",
+                    "  work/src/two",
+                ],
+            )
+            self.ok("cancel", run)
+            kept = run / "control/kept/01-cancelled-1/work/src"
+            links = [kept / "deep/one", kept / "two"]
+            self.assertTrue(all(link.exists() for link in links))
+            self.assertEqual(snapshot(outside), target)
+            self.assertEqual((kept / "Main.vb").read_bytes(), before["work/src/Main.vb"])
+            self.assertEqual(snapshot(run / "work"), {"src": None})
+        finally:
+            for link in links:
+                if os.path.lexists(link):
+                    os.unlink(link) if os.path.islink(link) else os.rmdir(link)
+        self.assertEqual(snapshot(outside), target)
+
+    @unittest.skipUnless(os.name == "nt", "junctions are for Windows")
+    def test_junctions(self):
+        def junction(link, target):
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+
+        self.check(junction)
+
+    def test_symbolic_links(self):
+        try:
+            os.symlink(self.tmp, self.tmp / "try", target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"links cannot be made here: {error}")
+        os.unlink(self.tmp / "try")
+        self.check(lambda link, target: os.symlink(target, link, target_is_directory=True))
 
 
 class CancelTest(RunCase):

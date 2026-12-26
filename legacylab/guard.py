@@ -178,6 +178,30 @@ def linked_part(run: Path, relative: str) -> Optional[str]:
     return None
 
 
+def links_under(run: Path, relative: str) -> List[str]:
+    """Every link in a folder of the run folder, or the link that leads to it.
+    What a link points at is not looked into."""
+    link = linked_part(run, relative)
+    if link is not None:
+        return [link]
+    links: List[str] = []
+
+    def walk(folder: Path, shown: str) -> None:
+        for entry in sorted(folder.iterdir(), key=lambda p: p.name):
+            if is_link(entry):
+                links.append(f"{shown}/{entry.name}")
+            elif entry.is_dir():
+                walk(entry, f"{shown}/{entry.name}")
+
+    base = Path(run) / relative
+    try:
+        if base.is_dir():
+            walk(base, relative)
+    except OSError as error:
+        raise Refused(f"cannot read {relative}: {error}") from None
+    return links
+
+
 def collect(run: Path, relative: str) -> Tuple[Dict[str, bytes], List[Problem]]:
     """Read every file under a folder that is handed over.
 
@@ -445,7 +469,12 @@ def _find_hidden(
 
 # Short forms such as H20.4 cannot be told from a size or a part number, so they
 # are not looked at.
-_DATE_FORMS = (
+#
+# Forms that are only digits may be a part number (3305-1), so they count as a
+# date only in these years. The last year is not taken from the conditions of
+# the run: today's date, written by mistake, must always stop.
+_YEARS_IN_DIGITS = range(1900, 2050)
+_DIGIT_FORMS = (
     # 2008-04-08, 2008/4/8, 2008.4.8
     re.compile(r"(?<![0-9])([0-9]{4})([-/.])([0-9]{1,2})\2([0-9]{1,2})(?![0-9])"),
     # 2008-04, 2008/4, when it is not the start of a full date
@@ -454,15 +483,15 @@ _DATE_FORMS = (
     ),
     # 20080408
     re.compile(r"(?<![0-9])([0-9]{4})()([0-9]{2})([0-9]{2})(?![0-9])"),
-    # 2008年4月8日, 2008年4月, 2008年
-    re.compile(
-        r"(?<![0-9])([0-9]{4})()[ \t]*年(?:[ \t]*([0-9]{1,2})[ \t]*月(?:[ \t]*([0-9]{1,2})[ \t]*日)?)?"
-    ),
+)
+# 2008年4月8日, 2008年4月, 2008年
+_YEAR_FORM = re.compile(
+    r"(?<![0-9])([0-9]{4})[ \t]*年(?:[ \t]*([0-9]{1,2})[ \t]*月(?:[ \t]*([0-9]{1,2})[ \t]*日)?)?"
 )
 _ERA_FORMS = (
-    # 平成20年4月8日, 平成20年4月, 平成20年
+    # 平成20年4月8日, 平成20年4月, 平成20年, and 平成元年 for the first year
     re.compile(
-        r"(平成|令和)[ \t]*([0-9]{1,2})[ \t]*年"
+        r"(平成|令和)[ \t]*([0-9]{1,2}|元)[ \t]*年"
         r"(?:[ \t]*([0-9]{1,2})[ \t]*月(?:[ \t]*([0-9]{1,2})[ \t]*日)?)?"
     ),
     # H20.4.8
@@ -485,13 +514,16 @@ def dates_in(text: str) -> List[Tuple[str, boundary.Period]]:
         except ValueError:
             pass
 
-    for form in _DATE_FORMS:
+    for form in _DIGIT_FORMS:
         for match in form.finditer(text):
-            add(match, int(match.group(1)), match.group(3), match.group(4))
+            if int(match.group(1)) in _YEARS_IN_DIGITS:
+                add(match, int(match.group(1)), match.group(3), match.group(4))
+    for match in _YEAR_FORM.finditer(text):
+        add(match, int(match.group(1)), match.group(2), match.group(3))
     for form in _ERA_FORMS:
         for match in form.finditer(text):
             era, year, month, day = match.groups()
-            add(match, _ERAS[era] + int(year), month, day)
+            add(match, _ERAS[era] + (1 if year == "元" else int(year)), month, day)
     return found
 
 

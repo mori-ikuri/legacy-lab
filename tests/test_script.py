@@ -1,4 +1,5 @@
 import datetime
+import shutil
 import unittest
 
 from legacylab import boundary
@@ -28,16 +29,6 @@ def _tool(index, key, value):
 
 def _paper(name, content="x\n"):
     return lambda s: s["papers"].__setitem__(name, content)
-
-
-def _no_paper(name):
-    return lambda s: s["papers"].__delitem__(name)
-
-
-def _no_sato_papers(script):
-    for name in list(script["papers"]):
-        if name.startswith("phases/01/answer/sato/"):
-            del script["papers"][name]
 
 
 # (name, change, start of the only line that is reported)
@@ -113,8 +104,6 @@ CASES = [
     ("folder of no Phase", _paper("phases/3/work/a.txt"), "script/phases/3: -: there is no such Phase"),
     ("answer of someone who cannot be asked", _paper("phases/01/answer/ito/about.md"), "script/phases/01/answer/ito: -: not the id of a respondent"),
     ("answer of someone not there yet", _paper("phases/01/answer/mori/about.md"), "script/phases/01/answer/mori: -: not the id of a respondent"),
-    ("no folder for a respondent", _no_sato_papers, "script/phases/01/answer/sato: -: folder not found"),
-    ("no about.md", _no_paper("phases/01/answer/sato/about.md"), "script/phases/01/answer/sato/about.md: -: file not found"),
 ]
 
 
@@ -161,6 +150,76 @@ class CheckScriptTest(RunCase):
                 else:
                     (run / file).write_bytes(content)
                 self.assertIn(reason, "\n".join(self.check(run)))
+
+    def test_papers_that_are_not_written_yet(self):
+        """Before a Phase is opened, what is missing is shown and is no problem."""
+
+        def only_the_earlier_program(script):
+            script["papers"] = {"phases/01/work/前の仕組み/Main.vb": "Module Main\nEnd Module\n"}
+
+        run = self.new_run(only_the_earlier_program)
+        folder = "folder not found (a respondent; about.md goes in it)"
+        self.assertEqual(
+            self.ok("check-script", run).splitlines()[1:],
+            [
+                f"not there yet: script/phases/01/answer/sato: {folder}",
+                f"not there yet: script/phases/01/answer/suzuki: {folder}",
+                "not there yet: script/phases/02: no papers for Phase 2",
+                "check-script: no problems",
+            ],
+        )
+        err = self.stops(run, "begin", run, 1)
+        self.assertEqual(
+            err.splitlines(),
+            [
+                "error: the papers for Phase 1 are not all there:",
+                f"  script/phases/01/answer/sato: {folder}",
+                f"  script/phases/01/answer/suzuki: {folder}",
+            ],
+        )
+
+    def test_one_missing_paper_does_not_open_a_phase(self):
+        for missing, line in {
+            "work": "script/phases/01/work: no papers",
+            "answer/sato/about.md": "script/phases/01/answer/sato/about.md: file not found",
+            "answer/suzuki": "script/phases/01/answer/suzuki: folder not found",
+        }.items():
+            with self.subTest(missing):
+                run = self.new_run()
+                path = run / "script/phases/01" / missing
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                self.assertIn(f"not there yet: {line}", self.ok("check-script", run))
+                err = self.stops(run, "begin", run, 1)
+                self.assertEqual(len(err.splitlines()), 2, err)
+                self.assertIn(line, err)
+        # An empty folder is not a paper.
+        run = self.new_run()
+        shutil.rmtree(run / "script/phases/01/work")
+        (run / "script/phases/01/work/samples").mkdir(parents=True)
+        self.assertIn("script/phases/01/work: no papers", self.stops(run, "begin", run, 1))
+
+    def test_papers_missing_from_a_phase_that_was_opened(self):
+        for missing, line in {
+            "answer/sato/about.md": "script/phases/01/answer/sato/about.md: -: file not found",
+            "answer/suzuki": "script/phases/01/answer/suzuki: -: folder not found",
+        }.items():
+            with self.subTest(missing):
+                run = self.new_run()
+                self.ok("begin", run, 1)
+                path = run / "script/phases/01" / missing
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                self.assertIn(line, "\n".join(self.check(run)))
+                self.assertIn(line, self.stops(run, "end", run))
+                # Once cancelled, it is a Phase that is not opened yet again.
+                self.ok("cancel", run)
+                self.assertIn("not there yet: ", self.ok("check-script", run))
+
+    def test_papers_missing_from_a_later_phase_do_not_stop_the_open_one(self):
+        run = self.new_run()
+        self.ok("begin", run, 1)
+        (run / "script/phases/02/answer/mori/about.md").unlink()
+        self.ok("end", run)
+        self.assertIn("answer/mori/about.md: file not found", self.stops(run, "begin", run, 2))
 
     def test_a_change_of_developer(self):
         def change(script):

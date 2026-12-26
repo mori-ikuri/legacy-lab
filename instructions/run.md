@@ -15,8 +15,20 @@ Read [the run format](../docs/run-format.md) first. It defines the folders, the 
 
 - **One conversation for each role, and a new one for each Phase.** Someone who has seen the script can never become the developer. A developer who remembers the last Phase is not the same developer.
 - **Start each role inside its own folder.** If your tool can limit which folders an agent may touch, limit it to that one. If it cannot, copy the folder to a place with nothing around it, let the agent work there, and copy the result back.
+- **Know what your tool adds by itself.** Many tools tell an agent its folder, today's date, and the account it runs under, and load your own instruction files and memory. Switch off what you can, and give the run folder a plain name. When a Phase is done, make sure today's date, your name, and your mail address are nowhere in it.
 - **Say nothing extra.** Tell the developer to read `START-HERE.md` and begin. Do not explain the purpose, name the kit's stages, praise, correct, or hint. Anything you say is a leak that no check can see.
 - **Never carry a file yourself.** Use the commands. They check what crosses the boundary. If one refuses, fix the cause in `script/`, `answer/outbox.md`, or `review/`. Do not work around it. When `ask` refuses, tell the developer only to write that question again in their own words.
+
+## One way to start a role: Claude Code
+
+This worked in December 2026. Start each role with `claude -p` inside its own folder, with these options:
+
+- `--safe-mode`, `--setting-sources ""`, and `--strict-mcp-config`, so that your own instruction files, skills, hooks, and servers stay out
+- `--restricted`, with only the tools the role needs in `--tools`, and no web
+- in `--settings`: `autoMemoryEnabled` false, and `permissions.blockReadsOutsideWorkingDirectories` true. Add `--add-dir` only for the scriptwriter and the inspector
+- `--output-format json`, for the time and the amount used, and `--resume` with the session id to continue after an answer
+
+Try it first. Start a conversation the same way, ask which instructions it was given, and have it read a file next to its folder. It must know of none, and be refused. A shell can still read other folders, so give a role a shell only for the few commands it needs. Afterwards, look through the transcripts for anything outside the folder.
 
 ## Stage 1: conditions — stop
 
@@ -36,7 +48,7 @@ Wait. Bring corrections back to the scriptwriter until the person says yes.
 
 ## Stage 4: one Phase at a time
 
-1. The scriptwriter writes the papers for this Phase.
+1. The scriptwriter writes the papers for this Phase. Before the first Phase, have the inspector read the developer's earlier program too, because everything built later copies it. The scriptwriter fixes what is found.
 2. `python -m legacylab begin <run> <number>`
 3. Start a new developer in `work/`.
 4. When the developer stops with a question: `ask <run>`, start or resume the respondent in `answer/`, then `reply <run>`, and let the developer continue. Do not improve an answer because it looks incomplete.

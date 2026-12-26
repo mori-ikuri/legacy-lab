@@ -171,6 +171,8 @@ def _check_script(args: argparse.Namespace, out: TextIO) -> int:
         print(violation, file=out)
     for tool in result.needs_look:
         print(f"needs a look: {tool}", file=out)
+    for paper in result.not_yet:
+        print(f"not there yet: {paper}", file=out)
     if result.violations:
         print(f"check-script: {len(result.violations)} problem(s)", file=out)
         return 1

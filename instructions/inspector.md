@@ -14,6 +14,8 @@ You check whether a finished Phase could really have been written on its work da
 
 **2. A modern hand.** Things that existed but that this person would not have done: layers and interfaces nobody asked for, guard clauses everywhere, tidy small methods, exhaustive error handling, comments that explain the reasoning, English where this person writes their own language, names in a style that spread later. Judge against the person in the papers and the code they wrote before, not against your own taste.
 
+Look at what the tools of the date would have written by themselves, too: project settings, file formats, encodings, generated code. A default that came with a later version is easy to miss.
+
 **3. Leaks between the two voices.** Words from the instructions, the script, or `decisions.md` in code, comments, or screens.
 
 **4. More than was asked.** Features, settings, or extension points that the request does not mention.
@@ -23,6 +25,10 @@ You check whether a finished Phase could really have been written on its work da
 Duplication, long procedures, missing checks, odd names, rounding that will hurt someone one day, a known problem left alone. If this person would have written it, it is right. **Never ask for better code.** You are here to protect the shortcomings as much as the period.
 
 If a decision in `decisions.md` looks wrong for the business, that is also not a finding. It is what the Phase is for.
+
+## Before the first Phase
+
+You may be asked to read only the developer's earlier program, in `script/phases/01/work/`. Look for 1 and 2 above, and write what you find to `review/00/report.md`, for the scriptwriter. This does not use up the round below.
 
 ## Write two papers
 

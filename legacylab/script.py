@@ -10,12 +10,13 @@ is checked by the same functions as `check`.
 from __future__ import annotations
 
 import datetime
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import boundary
+from . import boundary, guard
 from .check import SLUG, check_areas, check_event, check_fields, check_ids, check_line
 from .index import read_rows
 from .timeline import (
@@ -27,7 +28,9 @@ from .timeline import (
     load_json,
     read_jsonl,
 )
+from .writing import Refused
 
+STATE = "control/state.json"
 CONDITIONS = "control/conditions.json"
 SOURCE = "script/source.sqlite"
 PEOPLE = "script/people.json"
@@ -85,6 +88,7 @@ class Script:
 class ScriptCheck:
     violations: List[Violation]
     needs_look: List[str]  # tools whose basis is null
+    not_yet: List[str]  # papers still to be written, of Phases not opened yet
     script: Optional[Script]  # None when there are violations
 
 
@@ -96,12 +100,28 @@ def _with_role(people: Sequence[dict], role: str, day: datetime.date) -> List[di
     return [p for p in people if p["role"] == role and boundary.is_with_company(p, day)]
 
 
+def read_state(run: Path) -> dict:
+    """The state of a run folder. Raises Refused when there is none."""
+    try:
+        state = json.loads((Path(run) / STATE).read_text(encoding="utf-8"))
+        number, _ = state["phase"], state["status"]
+        if not _is_number(number):
+            raise ValueError(f"phase is {number!r}")
+    except FileNotFoundError:
+        raise Refused(f"not a run folder (no {STATE}): {run}") from None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Refused(f"cannot read {STATE}: {error!r}") from None
+    return state
+
+
 def check_script(run: Path) -> ScriptCheck:
-    """Check the script of a run folder. Raises Refused when the source
-    database is missing."""
+    """Check the script of a run folder. Raises Refused when the state or the
+    source database is missing."""
     run = Path(run)
+    opened = read_state(run)["phase"]  # the last Phase that was opened
     world = read_rows(run / SOURCE)
     problems: List[Violation] = []
+    not_yet: List[str] = []
 
     conditions = _read_conditions(run, problems)
     people = _read_people(run, problems)
@@ -116,7 +136,7 @@ def check_script(run: Path) -> ScriptCheck:
         _check_years(conditions, phases, problems)
     if people_ok and phases_ok:
         _check_developers(people, phases, problems)
-        _check_papers(run, people, phases, problems)
+        _check_papers(run, people, phases, opened, problems, not_yet)
     _check_event_links(
         rows,
         {p["id"] for p in people} if people_ok else None,
@@ -134,7 +154,7 @@ def check_script(run: Path) -> ScriptCheck:
         and row.data["tool"]["basis"] is None
     ]
     if problems:
-        return ScriptCheck(problems, needs_look, None)
+        return ScriptCheck(problems, needs_look, not_yet, None)
     script = Script(
         conditions=conditions,
         people=people,
@@ -151,7 +171,7 @@ def check_script(run: Path) -> ScriptCheck:
         ],
         world=world,
     )
-    return ScriptCheck([], needs_look, script)
+    return ScriptCheck([], needs_look, not_yet, script)
 
 
 def _has(problems: List[Violation], file: str) -> bool:
@@ -516,46 +536,80 @@ def _check_event_tool(data: dict, world: Dict[str, dict], found: List[str]) -> N
         )
 
 
+# Papers -----------------------------------------------------------------
+
+
+def _respondent_ids(people: Sequence[dict], day: datetime.date) -> List[str]:
+    return sorted(p["id"] for p in _with_role(people, "respondent", day))
+
+
+def _missing_answers(
+    run: Path, people: Sequence[dict], number: int, day: datetime.date
+) -> List[Violation]:
+    """The folders and about.md that respondents do not have yet."""
+    found = []
+    for person_id in _respondent_ids(people, day):
+        place = f"{PAPERS}/{phase_folder(number)}/answer/{person_id}"
+        if not (run / place).exists():
+            message = "folder not found (a respondent; about.md goes in it)"
+            found.append(Violation(place, None, "-", message))
+        elif not (run / place / "about.md").is_file():
+            found.append(Violation(f"{place}/about.md", None, "-", "file not found"))
+    return found
+
+
+def missing_papers(
+    run: Path, people: Sequence[dict], number: int, day: datetime.date
+) -> List[str]:
+    """Everything a Phase still needs before it can be opened."""
+    work = f"{PAPERS}/{phase_folder(number)}/work"
+    papers, not_handed_over = guard.collect(run, work)
+    lines = [] if papers or not_handed_over else [f"{work}: no papers"]
+    return lines + [f"{v.file}: {v.message}" for v in _missing_answers(run, people, number, day)]
+
+
 def _check_papers(
-    run: Path, people: List[dict], phases: List[dict], problems: List[Violation]
+    run: Path,
+    people: List[dict],
+    phases: List[dict],
+    opened: int,
+    problems: List[Violation],
+    not_yet: List[str],
 ) -> None:
-    """The paper folders that exist. A Phase without papers yet is fine."""
+    """The paper folders. What is missing is a problem only in a Phase that
+    was opened; the papers of later Phases are still to be written."""
     base = run / PAPERS
-    if not base.is_dir():
-        return
-    by_folder = {phase_folder(p["number"]): p for p in phases}
-    for entry in sorted(base.iterdir(), key=lambda p: p.name):
-        shown = f"{PAPERS}/{entry.name}"
-        if not entry.is_dir():
-            continue  # a stray file is never handed over
-        if entry.name not in by_folder:
-            problems.append(
-                Violation(shown, None, "-", "there is no such Phase (folders are 01, 02, ...)")
-            )
-            continue
-        answers = entry / "answer"
-        if not ((entry / "work").exists() or answers.exists()):
-            continue
-        day = by_folder[entry.name]["work_date"]
-        expected = {
-            p["id"] for p in _with_role(people, "respondent", boundary.parse_day(day))
-        }
-        found = {p.name for p in answers.iterdir()} if answers.is_dir() else set()
-        for name in sorted(found - expected):
+    folders = {phase_folder(p["number"]) for p in phases}
+    for entry in sorted(base.iterdir(), key=lambda p: p.name) if base.is_dir() else ():
+        if entry.is_dir() and entry.name not in folders:  # a stray file is never handed over
             problems.append(
                 Violation(
-                    f"{shown}/answer/{name}",
+                    f"{PAPERS}/{entry.name}",
                     None,
                     "-",
-                    f"not the id of a respondent who is with the company on {day}",
+                    "there is no such Phase (folders are 01, 02, ...)",
                 )
             )
-        for name in sorted(expected - found):
-            problems.append(
-                Violation(f"{shown}/answer/{name}", None, "-", "folder not found (a respondent)")
-            )
-        for name in sorted(expected & found):
-            if not (answers / name / "about.md").is_file():
+    for phase in phases:
+        number, day = phase["number"], boundary.parse_day(phase["work_date"])
+        shown = f"{PAPERS}/{phase_folder(number)}"
+        answers = run / shown / "answer"
+        if not ((run / shown / "work").exists() or answers.exists()):
+            if number > opened:
+                not_yet.append(f"{shown}: no papers for Phase {number}")
+            continue
+        expected = _respondent_ids(people, day)
+        for name in sorted(p.name for p in answers.iterdir()) if answers.is_dir() else ():
+            if name not in expected:
                 problems.append(
-                    Violation(f"{shown}/answer/{name}/about.md", None, "-", "file not found")
+                    Violation(
+                        f"{shown}/answer/{name}",
+                        None,
+                        "-",
+                        f"not the id of a respondent who is with the company on {day}",
+                    )
                 )
+        if number > opened:
+            not_yet.extend(missing_papers(run, people, number, day))
+        else:
+            problems.extend(_missing_answers(run, people, number, day))
