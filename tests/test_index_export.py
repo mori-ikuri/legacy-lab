@@ -9,7 +9,7 @@ from legacylab.index import read_rows
 
 from .support import DATA, TempDirTestCase, query, run_cli, sample, write_timeline
 
-REPORT_WORKDAYS = (
+REPORT_WORK_DATES = (
     "2003-01-30",
     "2003-01-31",
     "2008-04-01",
@@ -37,11 +37,11 @@ class ExportCase(TempDirTestCase):
             raise AssertionError(f"index failed: {out}{err}")
         cls.count = 0
 
-    def export(self, workday, industry=None):
+    def export(self, work_date, industry=None):
         """Export to a new file. Returns (path, stdout)."""
         type(self).count += 1
         output = self.tmp / f"worker-{self.count}.sqlite"
-        argv = ["export", "--source", str(self.source), "--workday", workday, "--output", str(output)]
+        argv = ["export", "--source", str(self.source), "--work-date", work_date, "--output", str(output)]
         if industry:
             argv += ["--industry", industry]
         code, out, err = run_cli(*argv)
@@ -89,7 +89,7 @@ class RealTimelineTest(ExportCase):
         self.assertNotIn("jp-2012-ctax10-law", self.ids(before))
         self.assertIn("jp-2012-ctax10-law", self.ids(on))
 
-    def test_a_delayed_plan_reads_the_date_planned_at_each_workday(self):
+    def test_a_delayed_plan_reads_the_date_planned_at_each_work_date(self):
         # Test 3: the consumption tax 10% thread.
         expected = {
             "2012-08-09": None,
@@ -99,22 +99,22 @@ class RealTimelineTest(ExportCase):
             "2016-11-17": ("jp-2015-ctax10-delay-law", "changed", "2017-04-01", "scheduled"),
             "2016-11-18": ("jp-2016-ctax10-delay2-law", "changed", "2019-10-01", "scheduled"),
         }
-        for workday, plan in expected.items():
-            with self.subTest(workday):
-                path, _ = self.export(workday)
+        for work_date, plan in expected.items():
+            with self.subTest(work_date):
+                path, _ = self.export(work_date)
                 self.assertEqual(self.plans(path).get("jp-ctax10"), plan)
 
-    def test_the_file_holds_nothing_from_after_the_workday(self):
+    def test_the_file_holds_nothing_from_after_the_work_date(self):
         # Test 4: read the file as bytes, not as SQLite.
         rows = read_rows(self.source)
         urls = {url for row in rows for url in row["sources"]}
         names = {row["verified"]["by"] for row in rows if "verified" in row}
         self.assertTrue(urls and names)
-        for workday in REPORT_WORKDAYS:
-            with self.subTest(workday):
-                path, _ = self.export(workday)
+        for work_date in REPORT_WORK_DATES:
+            with self.subTest(work_date):
+                path, _ = self.export(work_date)
                 raw = path.read_bytes()
-                day = boundary.parse_day(workday)
+                day = boundary.parse_day(work_date)
                 future = [row for row in rows if not boundary.is_known_by(row["known"], day)]
                 for row in future:
                     self.assertNotIn(row["title"].encode("utf-8"), raw, row["id"])
@@ -132,9 +132,9 @@ class RealTimelineTest(ExportCase):
         statuses = {row["id"]: row["status"] for row in read_rows(self.source)}
         self.assertTrue(all(statuses[i] == "verified" for i in self.ids(path)))
 
-    def test_meta_holds_only_the_workday(self):
+    def test_meta_holds_only_the_work_date(self):
         path, _ = self.export("2008-04-01", "C")
-        self.assertEqual(query(path, "SELECT key, value FROM meta"), [("workday", "2008-04-01")])
+        self.assertEqual(query(path, "SELECT key, value FROM meta"), [("work_date", "2008-04-01")])
 
     def test_tables_and_columns(self):
         path, _ = self.export("2008-04-01")
@@ -148,7 +148,7 @@ class RealTimelineTest(ExportCase):
     def test_existing_output_is_not_overwritten(self):
         path, _ = self.export("2008-04-01")
         before = path.read_bytes()
-        code, _, err = run_cli("export", "--source", str(self.source), "--workday", "2017-12-31", "--output", str(path))
+        code, _, err = run_cli("export", "--source", str(self.source), "--work-date", "2017-12-31", "--output", str(path))
         self.assertEqual(code, 1)
         self.assertIn("already exists", err)
         self.assertEqual(path.read_bytes(), before)
@@ -160,8 +160,8 @@ class RealTimelineTest(ExportCase):
         self.assertIn("already exists", err)
         self.assertEqual(self.source.read_bytes(), before)
 
-    def test_bad_workday_and_industry_are_refused(self):
-        for argv in (["--workday", "2008-04"], ["--workday", "2008-04-01", "--industry", "Z"]):
+    def test_bad_work_date_and_industry_are_refused(self):
+        for argv in (["--work-date", "2008-04"], ["--work-date", "2008-04-01", "--industry", "Z"]):
             with self.subTest(argv):
                 output = self.tmp / "refused.sqlite"
                 code, _, err = run_cli("export", "--source", str(self.source), "--output", str(output), *argv)
@@ -217,9 +217,9 @@ class SampleTimelineTest(ExportCase):
             "2008-10-13": ("world-tool11-eos", ("world-2003-tool11-eos-plan", "decided", "2008-10-14", "scheduled")),
             "2008-10-14": ("world-tool11-eos", ("world-2008-tool11-eos", "effective", "2008-10-14", "done")),
         }
-        for workday, (thread, plan) in cases.items():
-            with self.subTest(workday):
-                path, _ = self.export(workday)
+        for work_date, (thread, plan) in cases.items():
+            with self.subTest(work_date):
+                path, _ = self.export(work_date)
                 self.assertEqual(self.plans(path)[thread], plan)
 
     def test_year_known_row_appears_on_the_last_day_of_the_year(self):
@@ -230,7 +230,7 @@ class SampleTimelineTest(ExportCase):
 
     def test_missing_output_folders_are_created(self):
         output = self.tmp / "run" / "work" / "timeline.sqlite"
-        code, _, err = run_cli("export", "--source", str(self.source), "--workday", "2008-04-01", "--output", str(output))
+        code, _, err = run_cli("export", "--source", str(self.source), "--work-date", "2008-04-01", "--output", str(output))
         self.assertEqual(code, 0, err)
         self.assertTrue(output.is_file())
 

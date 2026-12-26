@@ -118,8 +118,8 @@ legacy-lab/
   REQUIREMENTS*.md       要件
   data/events/           年表の正本
   legacylab/             Pythonの仕組み(標準ライブラリだけ)
-  instructions/          脚本家・担当者・回答者・点検役の指示書
-  templates/             完成物のREADMEやビルドのひな形
+  instructions/          1本を回すエージェントと、脚本家・担当者・回答者・点検役の指示書
+  templates/             完成物のREADMEやビルドのひな形(これから作る)
   tests/                 仕組みのテスト
   docs/                  決まりの文書
   .github/workflows/     PRの自動点検と仕組みのテスト
@@ -132,6 +132,8 @@ legacy-lab/
 ### 1本の作業場
 
 作業場はリポジトリの外に、1本ごとに作る(例:legacy-lab-runs/<1本の名前>/)。場所は設定で仕組みに教える。担当者の手の届く範囲に、年表の全体と脚本を入れないため。のぞかない約束より、手の届かない置き場のほうが確か。
+
+細かい形と、脚本のファイルの書き方・関所・命令は[1本の作業場と、脚本の書き方](run-format.ja.md)にある。
 
 | 区画 | 中身 | 使う人 |
 | --- | --- | --- |
@@ -153,6 +155,7 @@ legacy-lab/
 docs/
   timeline-format.ja.md / timeline-format.md   年表の書き方(1章)。PRを出す人の入口
   design.ja.md / design.md                     仕組みの設計(2〜4章)
+  run-format.ja.md / run-format.md             1本の作業場と、脚本の書き方。脚本家と、1本を回すエージェントの入口
 ```
 
 - 日本語版を正本にし、英語版の頭に「日本語版が正本」と書く。年表の書き方を別のファイルにするのは、PRを出す人がそこだけ読めば済むようにするため。同じ決まりを2か所に書かない。

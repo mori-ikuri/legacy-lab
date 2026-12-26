@@ -4,10 +4,13 @@ Everything that decides what a worker may see lives in this module:
 
 - how known and occurred dates are read and compared,
 - how a thread's plan is read as of a work date,
-- which rows and which columns are handed to a worker.
+- which rows and which columns are handed to a worker,
+- which people are with the company, and what each of them knows,
+- which tool versions the company uses,
+- which dates may be written in a paper.
 
-index, export, check and the tests call these functions. No other module
-compares dates. If the same rule were written in several places, a single
+Every command and the tests call these functions. No other module compares
+dates. If the same rule were written in several places, a single
 mismatch would leak the future.
 """
 
@@ -73,9 +76,9 @@ def known_on(known: str) -> datetime.date:
     return parse_period(known).last
 
 
-def is_known_by(known: str, workday: datetime.date) -> bool:
+def is_known_by(known: str, work_date: datetime.date) -> bool:
     """A row is visible on a work date when known <= work date."""
-    return known_on(known) <= workday
+    return known_on(known) <= work_date
 
 
 def in_known_order(items: Iterable[T], known_of: Callable[[T], str]) -> List[T]:
@@ -219,7 +222,7 @@ class PlanNote:
 
 @dataclass(frozen=True)
 class Selection:
-    workday: datetime.date
+    work_date: datetime.date
     rows: list  # worker rows, in timeline order
     plans: list  # Plan objects, by thread
     left_out: list  # ids of visible rows left out because they are unverified
@@ -227,20 +230,26 @@ class Selection:
 
 
 def select(
-    rows: Sequence[Mapping], workday: datetime.date, industry: Optional[str] = None
+    rows: Sequence[Mapping],
+    work_date: datetime.date,
+    industry: Optional[str] = None,
+    areas: Optional[Iterable[str]] = None,
 ) -> Selection:
     """Choose what a worker may see on a work date.
 
     Only rows known by the work date, in the company's industry and verified
-    are handed over. Visible rows left out because they are unverified are
+    are handed over. With `areas`, only rows that touch one of those areas are
+    (what one person sees). Visible rows left out because they are unverified are
     reported by id, together with any thread whose plan they would change.
     `rows` must be in timeline order.
     """
+    wanted = None if areas is None else set(areas)
     visible = [
         row
         for row in rows
-        if is_known_by(row["known"], workday)
+        if is_known_by(row["known"], work_date)
         and matches_industry(row["industries"], industry)
+        and (wanted is None or wanted & set(row["areas"]))
     ]
     handed = [row for row in visible if row["status"] == "verified"]
     left_out = [row["id"] for row in visible if row["status"] != "verified"]
@@ -250,9 +259,133 @@ def select(
         if plans.get(thread) != plan:
             notes.append(PlanNote(thread, plan.row_id, plans.get(thread)))
     return Selection(
-        workday=workday,
+        work_date=work_date,
         rows=[worker_row(row) for row in handed],
         plans=list(plans.values()),
         left_out=left_out,
         plan_notes=notes,
     )
+
+
+# People -----------------------------------------------------------------
+
+
+def is_with_company(person: Mapping, day: datetime.date) -> bool:
+    """True when the person is with the company on that day. Without `from`
+    or `until` there is no limit on that side."""
+    first, last = person.get("from"), person.get("until")
+    return (first is None or parse_day(first) <= day) and (
+        last is None or day <= parse_day(last)
+    )
+
+
+def is_in_day_order(earlier: str, later: str) -> bool:
+    """True when two full dates are in order, or the same day."""
+    return parse_day(earlier) <= parse_day(later)
+
+
+def is_day_in_years(day: str, first_year: int, last_year: int) -> bool:
+    return first_year <= parse_day(day).year <= last_year
+
+
+# Company events ---------------------------------------------------------
+
+# Columns of a company event that may be handed over. people, world and phase
+# are the Scriptwriter's own notes. The tools go in a table of their own.
+COMPANY_COLUMNS = ("id", "thread", "known", "occurred", "stage", "title", "impact", "areas")
+
+
+def person_knows(event: Mapping, person_id: str) -> bool:
+    """True when the person is among those who know of a company event."""
+    return "*" in event["people"] or person_id in event["people"]
+
+
+@dataclass(frozen=True)
+class CompanySelection:
+    rows: list  # company rows, in timeline order
+    plans: list  # Plan objects, by thread
+
+
+def select_company(
+    events: Sequence[Mapping], work_date: datetime.date, person_id: str
+) -> CompanySelection:
+    """Choose the company events a person knows of on a work date.
+    `events` must be in timeline order."""
+    handed = [
+        event
+        for event in events
+        if is_known_by(event["known"], work_date) and person_knows(event, person_id)
+    ]
+    return CompanySelection(
+        rows=[{column: event.get(column) for column in COMPANY_COLUMNS} for event in handed],
+        plans=list(plans_of(handed).values()),
+    )
+
+
+# Tools ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Tool:
+    product: str
+    version: str
+    since: str  # the day the company started using it
+
+
+def is_usable_from(basis_occurred: str, adopted: str) -> bool:
+    """True when a version had become available by the day the company started
+    using it. A date given to the month or the year counts from its last day."""
+    return known_on(basis_occurred) <= known_on(adopted)
+
+
+def tools_on(events: Sequence[Mapping], work_date: datetime.date) -> List[Tool]:
+    """The tools the company uses on a work date, one version per product.
+
+    Only adoptions with a basis count. When a product was adopted more than
+    once, the latest adoption is read. `events` must be in timeline order.
+    """
+    latest: dict = {}
+    for position, event in enumerate(events):
+        tool = event.get("tool")
+        if tool is None or tool["basis"] is None:
+            continue
+        started = known_on(event["occurred"])
+        if started > work_date or not is_known_by(event["known"], work_date):
+            continue
+        key = (started, position)
+        if tool["product"] not in latest or key > latest[tool["product"]][0]:
+            latest[tool["product"]] = (
+                key,
+                Tool(tool["product"], tool["version"], event["occurred"]),
+            )
+    return [latest[product][1] for product in sorted(latest)]
+
+
+# Dates written in papers ------------------------------------------------
+
+
+def _covers(outer: Period, inner: Period) -> bool:
+    return outer.first <= inner.first and inner.last <= outer.last
+
+
+def may_be_written(
+    mentioned: Period,
+    due: datetime.date,
+    visible: Iterable[Period],
+    ahead: Iterable[Period],
+) -> bool:
+    """True when a date may be written in something handed over.
+
+    Everyday papers hold dates a little ahead (delivery dates, meetings), so
+    dates up to the day of handing over (`due`) pass. A later one passes only
+    when it is
+    - a visible planned date (or the month or year such a date falls in), or
+    - a date the Scriptwriter listed in `ahead` (or one inside it, or the
+      month or year it falls in).
+    A month or a year that has begun by the day of handing over is not later.
+    """
+    if mentioned.first <= due:
+        return True
+    if any(_covers(mentioned, period) for period in visible):
+        return True
+    return any(_covers(mentioned, p) or _covers(p, mentioned) for p in ahead)
