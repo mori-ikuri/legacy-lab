@@ -261,6 +261,24 @@ class GateTest(RunCase):
                 err = self.caught(WORK + "a.txt", f"予定は{date}です。\n", "later than the day of handing over 2012-09-07")
                 self.assertEqual(len(err.splitlines()), 2, err)  # one date, one reason
 
+    def test_numbers_that_only_look_like_dates(self):
+        for number in ("3305-1", "3305-2", "2050-10", "30001101", "2101/5", "2050-01-01", "2050.1.1", "20500101", "1899-12"):
+            with self.subTest(number):
+                self.passes(WORK + "a.txt", f"品番は{number}です。\n")
+        self.passes(WORK + "部品3305-1.txt", "x\n")
+        for date in ("2026-12-26", "2049-12", "20261226", "2049/12/31", "2026.12.26", "3305年1月", "2050年"):
+            with self.subTest(date):
+                self.caught(WORK + "a.txt", f"予定は{date}です。\n", f"has the date {date},")
+
+    def test_the_first_year_of_an_era(self):
+        for date in ("令和元年", "令和元年5月", "令和元年5月1日", "令和 元 年 5 月"):
+            with self.subTest(date):
+                err = self.caught(WORK + "a.txt", f"予定は{date}です。\n", f"has the date {date},")
+                self.assertEqual(len(err.splitlines()), 2, err)
+        for date in ("平成元年", "平成元年4月1日"):
+            with self.subTest(date):
+                self.passes(WORK + "a.txt", f"創業は{date}です。\n")
+
     def test_a_range_of_months(self):
         err = self.caught(WORK + "a.txt", "2012-10-2013-03\n", "has the date 2012-10,")
         self.assertIn("has the date 2013-03,", err)

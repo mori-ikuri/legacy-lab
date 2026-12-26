@@ -26,11 +26,14 @@ from .script import (
     CONDITIONS,
     PAPERS,
     SOURCE,
+    STATE,
     Phase,
     Script,
     check_conditions,
     check_script,
+    missing_papers,
     phase_folder,
+    read_state,
 )
 from .timeline import WORLD, fingerprint
 from .writing import Change, Refused, create_database
@@ -38,7 +41,6 @@ from .writing import Change, Refused, create_database
 REPOSITORY = Path(__file__).resolve().parent.parent
 INSTRUCTIONS = REPOSITORY / "instructions"
 
-STATE = "control/state.json"
 LOG = "control/log.jsonl"
 KEPT = "control/kept"
 QUESTIONS = "work/notes/questions.md"
@@ -78,15 +80,9 @@ class _Run:
 
     def __init__(self, folder: Path) -> None:
         self.folder = Path(folder)
-        try:
-            self.state = json.loads((self.folder / STATE).read_text(encoding="utf-8"))
-            number, status = self.state["phase"], self.state["status"]
-        except FileNotFoundError:
-            raise Refused(f"not a run folder (no {STATE}): {folder}") from None
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            raise Refused(f"cannot read {STATE}: {error!r}") from None
-        self.number: int = number
-        self.is_open: bool = status == "open"
+        self.state = read_state(self.folder)
+        self.number: int = self.state["phase"]
+        self.is_open: bool = self.state["status"] == "open"
         self._script: Optional[Script] = None
 
     @property
@@ -284,6 +280,9 @@ def begin(folder: Path, number: int) -> Lines:
     phase = next((p for p in script.phases if p.number == number), None)
     if phase is None:
         raise Refused(f"there is no Phase {number} in script/phases.json")
+    missing = missing_papers(run.folder, script.people, number, phase.work_date)
+    if missing:
+        raise _stop(f"the papers for Phase {number} are not all there:", missing)
     _refuse_leftovers(run.folder)
 
     developer = script.developer_on(phase.work_date)
@@ -293,8 +292,6 @@ def begin(folder: Path, number: int) -> Lines:
 
     papers, found = guard.collect(run.folder, f"{source}/work")
     problems.extend(found)
-    if not papers and not found:
-        raise Refused(f"there are no papers for Phase {number}: {source}/work")
 
     selection = boundary.select(script.world, phase.work_date, script.conditions["industry"])
     people_list = _bullets([_introduce(person) for person in respondents], "(nobody)")
@@ -692,6 +689,9 @@ def end(folder: Path) -> Lines:
         raise Refused(f"these questions have no answer yet: {', '.join(waiting)}")
     if run.read_text(OUTBOX).strip():
         raise Refused(f"{OUTBOX} holds something that was not carried")
+    links = guard.links_under(run.folder, "work/src")
+    if links:
+        raise _stop("these are links; only real files can be kept as the code:", links)
     has_decisions = (run.folder / DECISIONS).exists()
     decisions = messages.count_decisions(run.read_text(DECISIONS)) if has_decisions else 0
     files, code_lines = _count_code(run.folder / "work/src")
