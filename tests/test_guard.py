@@ -1,10 +1,11 @@
+import calendar
 import os
 import subprocess
 import unittest
 
-from legacylab import guard
+from legacylab import boundary, guard
 
-from .support import RunCase
+from .support import VERIFIED, RunCase, run_timeline
 
 WORK = "phases/01/work/"
 FUTURE_TITLE = "製造業の見本の届出が始まる"  # jp-2012-factory-rule, known 2012-10-01
@@ -342,6 +343,208 @@ class GateTest(RunCase):
 
         err = self.caught(WORK + ".a.txt", "x\n", "starts with '.'", change)
         self.assertEqual(len(err.splitlines()), 5, err)
+
+
+# What counts as a date where the month is written first, and what does not.
+US_DATES = {
+    "9/12/2008": "2008-09-12",
+    "09-12-2008": "2008-09-12",
+    "09.12.2008": "2008-09-12",
+    "9/12/08": "2008-09-12",
+    "09/12/08": "2008-09-12",
+    "Sept. 12, 2008": "2008-09-12",
+    "SEP 12 2008": "2008-09-12",
+    "September 12th, 2008": "2008-09-12",
+    "September 12, 2008": "2008-09-12",
+    "12-Sep-08": "2008-09-12",
+    "12 September 2008": "2008-09-12",
+    "September 2008": "2008-09",
+    "SEPTEMBER 2008": "2008-09",
+    "10/2012": "2012-10",
+    "in 2012": "2012",
+    "by 2012": "2012",
+    "since 2012": "2012",
+    "until 2012": "2012",
+    "during 2012": "2012",
+    "before 2012": "2012",
+    "after 2012": "2012",
+    "early 2012": "2012",
+    "late 2012": "2012",
+    "mid 2012": "2012",
+    "mid-2012": "2012",
+    "end of 2012": "2012",
+    "year 2012": "2012",
+    "FY2012": "2012",
+    "FY 2012": "2012",
+    "CY2012": "2012",
+    "By 2012": "2012",
+    # The forms every country has are read as before.
+    "2008-09-12": "2008-09-12",
+    "20080912": "2008-09-12",
+}
+US_NOT_DATES = (
+    "10-12-08",
+    "9/12",
+    "1/4-20 x 3/4",
+    "3/8 x 1 1/2",
+    "3/8 x 1½",
+    "13/45/2008",
+    "24/7/365",
+    "(614) 555-2012",
+    "614-555-2012",
+    "Columbus, OH 43215-2012",
+    "2012 pcs",
+    "a run of 2012 pcs",
+    "PO 4500012012",
+    "Q4 2012",
+    "February 30, 2050",
+    "9/12/1899",
+    "9/12/2050",
+    "within 2012 ft",
+)
+
+
+class MonthFirstTest(unittest.TestCase):
+    """Dates of a country that writes the month first."""
+
+    def test_what_is_read_as_a_date(self):
+        for written, day in US_DATES.items():
+            for text in (written, f"Ship {written}, dock 4.", f"({written})", f"a_{written}_b" if written[0].isdigit() else f"\t{written}\r\n"):
+                with self.subTest(text):
+                    self.assertEqual(
+                        guard.dates_in(text, month_first=True), [(written, boundary.parse_period(day))]
+                    )
+
+    def test_what_is_not_read_as_a_date(self):
+        for text in US_NOT_DATES:
+            with self.subTest(text):
+                self.assertEqual(guard.dates_in(text, month_first=True), [])
+                self.assertEqual(guard.dates_in(f"See {text}, dock 4.", month_first=True), [])
+
+    def test_the_century_of_a_year_of_two_digits(self):
+        for written, day in {"1/2/00": "2000-01-02", "1/2/49": "2049-01-02", "1/2/50": "1950-01-02", "2-Jan-99": "1999-01-02"}.items():
+            with self.subTest(written):
+                self.assertEqual(guard.dates_in(written, month_first=True), [(written, boundary.parse_period(day))])
+
+    def test_every_month_by_its_long_and_short_name(self):
+        for number in range(1, 13):
+            long = calendar.month_name[number]
+            for name in (long, long[:3], long[:3] + ".", long.upper(), long[:3].upper()):
+                with self.subTest(name):
+                    self.assertEqual(
+                        guard.dates_in(f"{name} 3, 2008", month_first=True),
+                        [(f"{name} 3, 2008", boundary.parse_period(f"2008-{number:02d}-03"))],
+                    )
+        for text in ("Marched 2008", "Octane 2008", "Mayor 12, 2008", "Dismay 2008"):
+            with self.subTest(text):
+                self.assertEqual(guard.dates_in(text, month_first=True), [])
+
+    def test_a_date_broken_over_two_lines(self):
+        for text, written, day in (
+            ("due September\r\n  12, 2008", "September 12, 2008", "2008-09-12"),
+            ("before the end of\n2012.", "end of 2012", "2012"),
+        ):
+            with self.subTest(text):
+                self.assertEqual(guard.dates_in(text, month_first=True), [(written, boundary.parse_period(day))])
+
+    def test_dates_next_to_each_other(self):
+        # The form 2008-9 is read here too. One more date does no harm.
+        for text, written in {
+            "9/12/2008-9/30/2008": ["2008-9", "9/12/2008", "9/30/2008"],
+            "9/12/08-9/30/08": ["9/12/08", "9/30/08"],
+            "9/2012-1/2013": ["2012-1", "9/2012", "1/2013"],
+            "9/12/2008-10": ["2008-10", "9/12/2008"],
+            "7-Sep-12\nSeptember 2012": ["7-Sep-12", "September 2012"],
+            "9/7/12 September 2012": ["9/7/12", "September 2012"],
+            "FY2012-13": ["FY2012"],
+        }.items():
+            with self.subTest(text):
+                self.assertEqual([shown for shown, _ in guard.dates_in(text, month_first=True)], written)
+
+    def test_other_countries_do_not_read_them(self):
+        for written in US_DATES:
+            if not written.startswith("2008"):
+                with self.subTest(written):
+                    self.assertEqual(guard.dates_in(written), [])
+
+
+US_TITLE = "Ohio's sample minimum wage goes up"
+
+
+def us_timeline():
+    files = run_timeline()
+    row = {
+        "id": "us-2012-plan-law",
+        "thread": "us-plan",
+        "known": "2012-08-01",
+        "occurred": "2013-01-31",
+        "kind": "law",
+        "stage": "decided",
+        "title": "A sample form is set to start",
+        "impact": "The sample form has to be printed",
+        "industries": ["*"],
+        "areas": ["payroll"],
+        "sources": ["https://example.org/sample/us-plan"],
+        "status": "verified",
+        "verified": VERIFIED,
+    }
+    wage = {**row, "id": "us-2012-wage", "known": "2012-10-01", "occurred": "2012-10-01", "stage": "effective", "title": US_TITLE}
+    del wage["thread"]
+    files["us/2012.jsonl"] = [row, wage]
+    return files
+
+
+class UsGateTest(RunCase):
+    """The gate for a run in the United States. Handed over on 2012-09-07."""
+
+    timeline = staticmethod(us_timeline)
+
+    def new(self, run, **changes):
+        return super().new(run, **{"country": "us", **changes})
+
+    def with_paper(self, content, name=WORK + "a.txt"):
+        def change(script):
+            script["papers"][WORK + "依頼メモ.txt"] = "Print the quote from the screen.\n"
+            script["papers"][name] = content
+            for event in script["events"]:
+                event.pop("world", None)
+
+        return self.new_run(change)
+
+    def test_dates_later_than_the_day_of_handing_over(self):
+        dates = (
+            "9/8/2012", "09-08-2012", "09.08.2012", "9/8/12", "09/08/12", "Sept. 8, 2012", "SEP 8 2012",
+            "September 8th, 2012", "8-Sep-12", "8 September 2012", "October 2012", "10/2012", "in 2014",
+            "FY2014", "4/8/2026", "2012-09-08",
+        )
+        run = self.with_paper("".join(f"Ship {date}, dock 4.\r\n" for date in dates))
+        err = self.stops(run, "begin", run, 1)
+        for date in dates:
+            self.assertIn(f"has the date {date}, later than the day of handing over 2012-09-07", err)
+        self.assertEqual(len(err.splitlines()), 1 + len(dates), err)
+        run = self.with_paper("x\n", WORK + "schedule 10-1-2012.txt")
+        self.assertIn("has the date 10-1-2012,", self.stops(run, "begin", run, 1))
+
+    def test_what_passes(self):
+        dates = ("9/7/2012", "9/7/12", "Sept. 7, 2012", "7-Sep-12", "September 2012", "in 2012")
+        planned = ("1/31/2013", "January 31, 2013", "January 2013", "1/2013", "by 2013")
+        listed = ("12/28/12", "December 2012")  # in `ahead`
+        run = self.with_paper("\n".join(dates + planned + listed + US_NOT_DATES))
+        self.ok("begin", run, 1)
+
+    def test_papers_in_the_old_encoding(self):
+        text = "Bob\u2019s note \u2013 \u201chold at 350\u00b0\u201d, 1\u00bd in. bar\r\n"
+        run = self.with_paper(text.encode("cp1252"))
+        self.assertNotIn("work/a.txt", self.ok("begin", run, 1))
+        reason = "holds the title of us-2012-wage, which is not known until 2012-10-01"
+        for title in (US_TITLE, US_TITLE.replace("'", "\u2019")):
+            for encoding in ("cp1252", "utf-8", "utf-16"):
+                for start in (b"", XLS):
+                    with self.subTest(title=title, encoding=encoding, start=start):
+                        run = self.with_paper(start + (text + title + "\r\n").encode(encoding))
+                        self.assertIn(reason, self.stops(run, "begin", run, 1))
+        run = self.with_paper((text + "Ship 9/8/12\r\n").encode("cp1252"))
+        self.assertIn("has the date 9/8/12,", self.stops(run, "begin", run, 1))
 
 
 if __name__ == "__main__":

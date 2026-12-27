@@ -93,6 +93,8 @@ Comments are where it leaks. A comment says what the code does, and stops there.
 ' The phone is newer than the site, so keep ours     <- a decision
 ```
 
+If this person is someone who usually writes down reasons, a comment may give the reason, briefly. Even then, never copy the words of this file.
+
 ## Files
 
 - Read only what is in this folder.

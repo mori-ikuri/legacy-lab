@@ -50,7 +50,12 @@ WORDS_OF_TODAY = (
 )
 
 # The character encoding a country's files used before Unicode.
-OLD_ENCODINGS = {"jp": "cp932"}
+OLD_ENCODINGS = {"jp": "cp932", "us": "cp1252"}
+# Those of them that write some characters in two bytes.
+_DOUBLE_BYTE = frozenset({"cp932"})
+
+# Countries that write a date as month, day, year.
+MONTH_FIRST = frozenset({"us"})
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,7 @@ class Receiver:
     visible: Tuple[boundary.Period, ...]  # planned dates that may be written
     ahead: Tuple[boundary.Period, ...]
     old_encoding: Optional[str]
+    month_first: bool = False  # dates such as 9/12/2008 are read too
 
 
 def receiver(
@@ -147,6 +153,7 @@ def receiver(
         visible=tuple({boundary.parse_period(d) for d in dates if d is not None}),
         ahead=tuple(boundary.parse_period(d) for d in ahead),
         old_encoding=OLD_ENCODINGS.get(country),
+        month_first=country in MONTH_FIRST,
     )
 
 
@@ -385,6 +392,11 @@ _TWINS = {"\u301c": "\uff5e", "\u2212": "\uff0d", "\u2014": "\u2015", "\u2016": 
 _TO_OLD = str.maketrans(_TWINS)
 _TO_NEW = str.maketrans({old: new for new, old in _TWINS.items()})
 
+# Where files are in CP1252, a word processor writes curved quotation marks
+# where a title has straight ones.
+_CURVED = "cp1252"
+_TO_STRAIGHT = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+
 
 def _fold(text: str) -> str:
     """Write full-width and half-width characters the same way."""
@@ -399,7 +411,10 @@ def _squeeze(text: str) -> str:
 def _byte_forms(text: str, old_encoding: Optional[str]) -> List[bytes]:
     """How a text may look inside a file that cannot be read as text."""
     forms = []
-    for variant in dict.fromkeys((text, text.translate(_TO_OLD), text.translate(_TO_NEW))):
+    variants = [text, text.translate(_TO_OLD), text.translate(_TO_NEW)]
+    if old_encoding == _CURVED:
+        variants += [text.replace("'", "\u2019"), text.replace("\u2019", "'")]
+    for variant in dict.fromkeys(variants):
         for encoding in ("utf-8", "utf-16-le", "utf-16-be", old_encoding):
             if encoding:
                 try:
@@ -439,11 +454,16 @@ def _find_hidden(
     """Texts are compared without spaces and line breaks, so that a title
     broken over two lines is found too."""
     reasons = []
-    plain = [_squeeze(_fold(text)) for text in texts]
-    plain_content = "" if content is None else _squeeze(_fold(content))
-    seen_plain = [_squeeze(_fold(text)) for text in to.seen]
+
+    def to_plain(text: str) -> str:
+        text = _squeeze(_fold(text))
+        return text.translate(_TO_STRAIGHT) if to.old_encoding == _CURVED else text
+
+    plain = [to_plain(text) for text in texts]
+    plain_content = "" if content is None else to_plain(content)
+    seen_plain = [to_plain(text) for text in to.seen]
     for hidden in to.hidden:
-        what = _squeeze(_fold(hidden.text))
+        what = to_plain(hidden.text)
         longer = [text for text in seen_plain if what in text]
         found = any(_appears(text, what, longer) for text in plain)
         # The bytes are searched unless the text was read and settles it.
@@ -500,17 +520,90 @@ _ERA_FORMS = (
 # The year before the first year of each era: Heisei 1 is 1989, Reiwa 1 is 2019.
 _ERAS = {"平成": 1988, "H": 1988, "令和": 2018, "R": 2018}
 
+# Forms read only for a country that writes the month first.
+_GAP = r"(?:[ \t]*\r?\n[ \t]*|[ \t]+)"  # spaces, or the end of a line
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = (
+    r"(?P<name>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?"
+    r"|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\.?"
+)
+_DAY = r"(?P<day>[0-9]{1,2})(?:st|nd|rd|th)?"
+_YEAR = r"(?P<year>[0-9]{4})(?![0-9])"
+_SHORT_YEAR = r"(?P<year>[0-9]{2})(?![0-9])"
+# Dates down to the day come first, so that a month or a year inside one of them
+# is not counted again.
+_MONTH_FIRST_FORMS = tuple(
+    re.compile(form, re.IGNORECASE)
+    for form in (
+        # 9/12/2008, 09-12-2008, 09.12.2008
+        rf"(?<![0-9])(?P<month>[0-9]{{1,2}})(?P<sep>[-/.])(?P<day>[0-9]{{1,2}})(?P=sep){_YEAR}",
+        # 9/12/08. With - or . it may well be a part number (10-12-08).
+        rf"(?<![0-9])(?<![0-9]/)(?P<month>[0-9]{{1,2}})/(?P<day>[0-9]{{1,2}})/{_SHORT_YEAR}(?!/[0-9])",
+        # Sept. 12, 2008, SEP 12 2008, September 12th, 2008
+        rf"(?<![a-z]){_MONTH}(?:{_GAP}|[-/])?{_DAY}(?:,?{_GAP}|[-/,]){_YEAR}",
+        # 12 September 2008, 12-Sep-2008, when the 12 is not the end of a date
+        rf"(?<![0-9])(?<![0-9]/)(?<![a-z][-/]){_DAY}(?:{_GAP}|[-/])?{_MONTH}(?:,?{_GAP}|[-/])?{_YEAR}",
+        # 12-Sep-08
+        rf"(?<![0-9]){_DAY}(?P<sep>[-/]){_MONTH}(?P=sep){_SHORT_YEAR}",
+        # September 2008
+        rf"(?<![a-z]){_MONTH}(?:,?{_GAP}|[-/,]){_YEAR}",
+        # 10/2012, when it is not the end of three numbers
+        rf"(?<![0-9])(?<![0-9]/)(?P<month>[0-9]{{1,2}})/{_YEAR}",
+        # in 2012, FY2012: four digits are a year only after a word that says so
+        rf"(?<![0-9a-z])(?:(?:in|by|since|until|during|before|after|end{_GAP}of|year){_GAP}"
+        rf"|(?:early|late|mid)(?:{_GAP}|-)|(?:FY|CY)(?:{_GAP}|-)?){_YEAR}",
+    )
+)
 
-def dates_in(text: str) -> List[Tuple[str, boundary.Period]]:
+
+def _dates_month_first(
+    text: str, taken: List[Tuple[int, int]]
+) -> List[Tuple[str, boundary.Period]]:
+    """The dates in a text of a country that writes the month first. Left out,
+    as a part of another date: a month inside a day found here, and a year
+    inside anything found here or before (`taken`, as places in the text)."""
+    found = []
+    days: List[Tuple[int, int]] = []
+    for form in _MONTH_FIRST_FORMS:
+        for match in form.finditer(text):
+            parts = match.groupdict()
+            month = parts.get("month") or parts.get("name")
+            if parts.get("day") is None and any(
+                match.start() < end and start < match.end()
+                for start, end in (days if month else taken)
+            ):
+                continue
+            year = int(parts["year"])
+            if len(parts["year"]) == 2:
+                year += 2000 if year < 50 else 1900
+            if year not in _YEARS_IN_DIGITS:
+                continue
+            if parts.get("name"):
+                month = _MONTHS.index(parts["name"][:3].lower()) + 1
+            numbers = [f"{year:04d}"] + [f"{int(p):02d}" for p in (month, parts.get("day")) if p]
+            try:
+                period = boundary.parse_period("-".join(numbers))
+            except ValueError:
+                continue
+            taken.append(match.span())
+            if parts.get("day"):
+                days.append(match.span())
+            found.append((" ".join(match.group(0).split()), period))
+    return found
+
+
+def dates_in(text: str, month_first: bool = False) -> List[Tuple[str, boundary.Period]]:
     """The dates written in a text, as (what is written, the days it covers).
     Numbers that are not a real date are left out."""
     text = _fold(text)
     found = []
+    taken = []
 
     def add(match, year: int, month: Optional[str], day: Optional[str]) -> None:
         parts = [f"{year:04d}"] + [f"{int(p):02d}" for p in (month, day) if p]
         try:
             found.append((match.group(0), boundary.parse_period("-".join(parts))))
+            taken.append(match.span())
         except ValueError:
             pass
 
@@ -524,13 +617,15 @@ def dates_in(text: str) -> List[Tuple[str, boundary.Period]]:
         for match in form.finditer(text):
             era, year, month, day = match.groups()
             add(match, _ERAS[era] + (1 if year == "元" else int(year)), month, day)
+    if month_first:
+        found.extend(_dates_month_first(text, taken))
     return found
 
 
 def _find_dates_ahead(texts: Sequence[str], to: Receiver) -> List[str]:
     written = []
     for text in texts:
-        for shown, period in dates_in(text):
+        for shown, period in dates_in(text, to.month_first):
             if not boundary.may_be_written(period, to.due, to.visible, to.ahead):
                 written.append(shown)
     return [
@@ -563,7 +658,7 @@ def _word_patterns(word: str, old_encoding: Optional[str]):
         "utf-16-le": (b"(?<!" + one + rb"\x00)", b"(?!" + one + rb"\x00)"),
         "utf-16-be": (rb"(?<!\x00" + one + b")", rb"(?!\x00" + one + b")"),
     }
-    if old_encoding:
+    if old_encoding in _DOUBLE_BYTE:
         edges[old_encoding] = (
             b"(?:(?<!" + one + rb")|(?<=[\x81-\x9f\xe0-\xfc]" + one + b"))",
             b"(?!" + one + b")",
