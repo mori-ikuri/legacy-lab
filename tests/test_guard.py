@@ -378,6 +378,30 @@ US_DATES = {
     "FY 2012": "2012",
     "CY2012": "2012",
     "By 2012": "2012",
+    "through 2012": "2012",
+    "thru 2012": "2012",
+    "copyright 2012": "2012",
+    "Copyright 2012": "2012",
+    "(c) 2012": "2012",
+    "(C)2012": "2012",
+    "\u00a9 2012": "2012",
+    "\u00a92012": "2012",
+    # The name of a month and a year of two digits.
+    "Sep-08": "2008-09",
+    "SEP-08": "2008-09",
+    "Sep '08": "2008-09",
+    "Sep \u201908": "2008-09",
+    "Dec. '12": "2012-12",
+    "September of 2008": "2008-09",
+    # The last day or year of a range.
+    "Sept. 12-14, 2008": "2008-09-14",
+    "September 12 - 14, 2008": "2008-09-14",
+    "September 12\u201314, 2008": "2008-09-14",
+    "2012-2013": "2013",
+    "2012 - 2013": "2013",
+    "2012\u20132013": "2013",
+    "2012 to 2013": "2013",
+    "FY2012-2013": "2013",
     # The forms every country has are read as before.
     "2008-09-12": "2008-09-12",
     "20080912": "2008-09-12",
@@ -401,6 +425,28 @@ US_NOT_DATES = (
     "9/12/1899",
     "9/12/2050",
     "within 2012 ft",
+    "Sep 08",
+    "Sep-08-12",
+    "Sep-12th",
+    "09122008",
+    "MY2012",
+    "MY 2012",
+    "2012 model year",
+    "2012 model-year",
+    "model year 2012",
+    "Model Year 2012",
+    "model\nyear 2012",
+    "model years 2012-2013",
+    "model years 2012 to 2013",
+    "2012-2013 model years",
+    "MY2012-2013",
+    "2013-2012",
+    "2012-2012",
+    "2012 to 2050",
+    "1800-1950",
+    "555-2012-2013",
+    "2012-2013-4567",
+    "September 12-45, 2008",
 )
 
 
@@ -457,6 +503,15 @@ class MonthFirstTest(unittest.TestCase):
             "7-Sep-12\nSeptember 2012": ["7-Sep-12", "September 2012"],
             "9/7/12 September 2012": ["9/7/12", "September 2012"],
             "FY2012-13": ["FY2012"],
+            "Sep-08 - Dec-08": ["Sep-08", "Dec-08"],
+            "Sept. 28-Oct. 3, 2008": ["Oct. 3, 2008"],
+            "September 2012-2013": ["2012-2013", "September 2012"],
+            "from 2012 to 2013": ["2012 to 2013"],
+            "in 2013-2012": ["in 2013"],
+            "Copyright (c) 2008-2012": ["2008-2012"],
+            "Copyright(c) 2012": ["(c) 2012"],
+            "model year 2012 parts, due by 2013": ["by 2013"],
+            "model year 2012, year 2013": ["year 2013"],
         }.items():
             with self.subTest(text):
                 self.assertEqual([shown for shown, _ in guard.dates_in(text, month_first=True)], written)
@@ -515,7 +570,8 @@ class UsGateTest(RunCase):
         dates = (
             "9/8/2012", "09-08-2012", "09.08.2012", "9/8/12", "09/08/12", "Sept. 8, 2012", "SEP 8 2012",
             "September 8th, 2012", "8-Sep-12", "8 September 2012", "October 2012", "10/2012", "in 2014",
-            "FY2014", "4/8/2026", "2012-09-08",
+            "FY2014", "4/8/2026", "2012-09-08", "Oct-12", "Nov '12", "Sept. 6-8, 2012", "November of 2012",
+            "2012-2014", "2012 to 2015", "through 2015", "(c) 2026",
         )
         run = self.with_paper("".join(f"Ship {date}, dock 4.\r\n" for date in dates))
         err = self.stops(run, "begin", run, 1)
@@ -526,11 +582,25 @@ class UsGateTest(RunCase):
         self.assertIn("has the date 10-1-2012,", self.stops(run, "begin", run, 1))
 
     def test_what_passes(self):
-        dates = ("9/7/2012", "9/7/12", "Sept. 7, 2012", "7-Sep-12", "September 2012", "in 2012")
-        planned = ("1/31/2013", "January 31, 2013", "January 2013", "1/2013", "by 2013")
+        dates = ("9/7/2012", "9/7/12", "Sept. 7, 2012", "7-Sep-12", "September 2012", "in 2012",
+                 "Sep-12", "Sep '12", "Sept. 5-7, 2012", "September of 2012", "2011-2012", "(c) 2012")
+        planned = ("1/31/2013", "January 31, 2013", "January 2013", "1/2013", "by 2013", "Jan-13", "2012-2013")
         listed = ("12/28/12", "December 2012")  # in `ahead`
-        run = self.with_paper("\n".join(dates + planned + listed + US_NOT_DATES))
+        cars = ("model year 2014", "2014 model year", "MY2014")
+        run = self.with_paper("\n".join(dates + planned + listed + cars + US_NOT_DATES))
         self.ok("begin", run, 1)
+
+    def test_how_long_a_line_of_the_notes_has_to_be(self):
+        line = "Quote rounding rule: each line first, then the total of the page"
+        forty = "".join(line.split())[:40]
+        for noted, stops in ((forty[:39], False), (" ".join(forty[:39]), False), (forty, True), (" ".join(forty), True)):
+            with self.subTest(noted):
+                run = self.with_paper(f"Notes\n{noted}\n")
+                self.write(run, "script/phases/01/notes.md", f"{noted}\nanother line\n")
+                if stops:
+                    self.assertIn("a.txt: holds a line of", self.stops(run, "begin", run, 1))
+                else:
+                    self.ok("begin", run, 1)
 
     def test_papers_in_the_old_encoding(self):
         text = "Bob\u2019s note \u2013 \u201chold at 350\u00b0\u201d, 1\u00bd in. bar\r\n"

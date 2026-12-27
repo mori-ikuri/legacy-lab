@@ -268,10 +268,21 @@ class Withheld:
 
 # A line of notes.md this long (not counting spaces) is not there by chance.
 LONG_LINE = 20
+# In English, 20 letters are about four words, and a heading has as many.
+_LONG_LINES = {"us": 40}
+
+
+def long_line(country: str) -> int:
+    """How long a line of notes.md has to be to count, in a country."""
+    return _LONG_LINES.get(country, LONG_LINE)
 
 
 def withheld(
-    run: Path, phase: int, old_encoding: Optional[str], answers: str = ""
+    run: Path,
+    phase: int,
+    old_encoding: Optional[str],
+    answers: str = "",
+    long_line: int = LONG_LINE,
 ) -> Withheld:
     """Collect the contents that must not be handed over.
 
@@ -280,6 +291,7 @@ def withheld(
     - "all" when papers are handed to the Developer,
     - "about" when a document is handed over after being asked for. Documents
       are then what may be handed over, and the rest of `answer/` is not.
+    `long_line` is how long a line of notes.md has to be to count on its own.
     Empty files say nothing, so they are not compared.
     """
     run = Path(run)
@@ -313,7 +325,7 @@ def withheld(
                 texts.setdefault(same, name)
             if len(parts) == 3 and parts[0] == "phases" and parts[2] == "notes.md":
                 for line in _lines(text):
-                    if len(_squeeze(line)) >= LONG_LINE:
+                    if len(_squeeze(line)) >= long_line:
                         lines.setdefault(line.strip(), name)
     except OSError as error:
         raise Refused(f"cannot read the script: {error}") from None
@@ -530,6 +542,12 @@ _MONTH = (
 _DAY = r"(?P<day>[0-9]{1,2})(?:st|nd|rd|th)?"
 _YEAR = r"(?P<year>[0-9]{4})(?![0-9])"
 _SHORT_YEAR = r"(?P<year>[0-9]{2})(?![0-9])"
+_DASH = rf"{_GAP}?[-\u2013]{_GAP}?"  # a word processor writes the long one
+# 2012-2013, 2012 to 2013, when it is not a part of a longer number
+_YEARS = (
+    rf"(?<![0-9][-/.])(?P<first>[0-9]{{4}})(?:{_DASH}|{_GAP}to{_GAP})"
+    rf"{_YEAR}(?![-/.][0-9])"
+)
 # Dates down to the day come first, so that a month or a year inside one of them
 # is not counted again.
 _MONTH_FIRST_FORMS = tuple(
@@ -545,14 +563,31 @@ _MONTH_FIRST_FORMS = tuple(
         rf"(?<![0-9])(?<![0-9]/)(?<![a-z][-/]){_DAY}(?:{_GAP}|[-/])?{_MONTH}(?:,?{_GAP}|[-/])?{_YEAR}",
         # 12-Sep-08
         rf"(?<![0-9]){_DAY}(?P<sep>[-/]){_MONTH}(?P=sep){_SHORT_YEAR}",
-        # September 2008
-        rf"(?<![a-z]){_MONTH}(?:,?{_GAP}|[-/,]){_YEAR}",
+        # Sept. 12-14, 2008: the last day counts
+        rf"(?<![a-z]){_MONTH}(?:{_GAP}|[-/])?[0-9]{{1,2}}(?:st|nd|rd|th)?{_DASH}{_DAY}"
+        rf"(?:,?{_GAP}|,){_YEAR}",
+        # 2012-2013, 2012 to 2013, FY2012-2013: the last year counts
+        rf"(?<![0-9a-z])(?:(?:FY|CY)(?:{_GAP}|-)?)?{_YEARS}",
+        # September 2008, September of 2008
+        rf"(?<![a-z]){_MONTH}(?:,?{_GAP}|{_GAP}of{_GAP}|[-/,]){_YEAR}",
+        # Sep-08, Sep '08. Sep 08 may well be a day, so it is not read.
+        rf"(?<![a-z]){_MONTH}(?:-|{_GAP}?['\u2018\u2019])(?P<year>[0-9]{{2}})(?![0-9a-z]|[-/][0-9])",
         # 10/2012, when it is not the end of three numbers
         rf"(?<![0-9])(?<![0-9]/)(?P<month>[0-9]{{1,2}})/{_YEAR}",
         # in 2012, FY2012: four digits are a year only after a word that says so
-        rf"(?<![0-9a-z])(?:(?:in|by|since|until|during|before|after|end{_GAP}of|year){_GAP}"
-        rf"|(?:early|late|mid)(?:{_GAP}|-)|(?:FY|CY)(?:{_GAP}|-)?){_YEAR}",
+        rf"(?<![0-9a-z])(?:(?:in|by|since|until|through|thru|during|before|after|end{_GAP}of"
+        rf"|year|copyright){_GAP}|(?:early|late|mid)(?:{_GAP}|-)|(?:FY|CY)(?:{_GAP}|-)?){_YEAR}",
+        # (c) 2012, \u00a9 2012
+        rf"(?:(?<![0-9])\(c\)|\u00a9){_GAP}?{_YEAR}",
     )
+)
+# model year 2012, 2012 model year, MY 2012, and the same with two years. Car
+# makers speak of the cars of later years all the time, so the year of a model
+# is not a date.
+_MODEL_YEAR = re.compile(
+    rf"(?<![0-9a-z])(?:model(?:{_GAP}|-)years?|MY){_GAP}(?:{_YEARS}|[0-9]{{4}}(?![0-9]))"
+    rf"|(?<![0-9])(?:[0-9]{{4}}(?:{_DASH}|{_GAP}to{_GAP}))?[0-9]{{4}}{_GAP}model(?:{_GAP}|-)years?(?![a-z])",
+    re.IGNORECASE,
 )
 
 
@@ -561,22 +596,26 @@ def _dates_month_first(
 ) -> List[Tuple[str, boundary.Period]]:
     """The dates in a text of a country that writes the month first. Left out,
     as a part of another date: a month inside a day found here, and a year
-    inside anything found here or before (`taken`, as places in the text)."""
+    inside anything found here or before (`taken`, as places in the text).
+    The year of a model is left out too."""
     found = []
     days: List[Tuple[int, int]] = []
+    models = [match.span() for match in _MODEL_YEAR.finditer(text)]
     for form in _MONTH_FIRST_FORMS:
         for match in form.finditer(text):
             parts = match.groupdict()
             month = parts.get("month") or parts.get("name")
             if parts.get("day") is None and any(
                 match.start() < end and start < match.end()
-                for start, end in (days if month else taken)
+                for start, end in (days if month else taken + models)
             ):
                 continue
             year = int(parts["year"])
             if len(parts["year"]) == 2:
                 year += 2000 if year < 50 else 1900
             if year not in _YEARS_IN_DIGITS:
+                continue
+            if parts.get("first") and not _YEARS_IN_DIGITS[0] <= int(parts["first"]) < year:
                 continue
             if parts.get("name"):
                 month = _MONTHS.index(parts["name"][:3].lower()) + 1

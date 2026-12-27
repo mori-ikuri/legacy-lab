@@ -128,8 +128,9 @@ class _Run:
         )
 
     def withheld(self, phase: Phase, answers: str = "") -> guard.Withheld:
-        old = guard.OLD_ENCODINGS.get(self.script.conditions["country"])
-        return guard.withheld(self.folder, phase.number, old, answers)
+        country = self.script.conditions["country"]
+        old = guard.OLD_ENCODINGS.get(country)
+        return guard.withheld(self.folder, phase.number, old, answers, guard.long_line(country))
 
     def read_text(self, relative: str) -> str:
         """Read a paper written by one of the roles, with \\n line endings."""
