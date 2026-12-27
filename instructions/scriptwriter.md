@@ -53,7 +53,7 @@ How to make them true:
 - Let real papers speak for themselves. A file exported by an old system has no heading row and no explanation. Do not point at the odd rows.
 - Do not write the answer into the request. If the developer should wonder about something, the paper is simply silent there.
 - From the second Phase on, trouble must come from what the code really does. Run or read the code, find a case where it matters, and let someone notice the result. They report the symptom, not the cause. If the code has no such trouble, there is none. Do not invent one.
-- Give parts, slips, and codes numbers that cannot be read as a date. The gate stops at `2008-4` or `20080408`.
+- Give parts, slips, and codes numbers that cannot be read as a date. The gate stops at `2008-4` or `20080408`, and in a country that writes the month first, at `4/8/08` too.
 - Nobody hints at the future.
 - Dates later than the day of handing over belong in the papers only when someone would really write them. List those in `ahead`.
 

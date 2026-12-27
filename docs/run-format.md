@@ -129,7 +129,7 @@ An array with one object per Phase, numbered in order from 1.
 - `answer/<person id>/` must hold `about.md` (what the person knows, how they talk, and what they do not know). Real things they can hand over when asked go in `documents/`. The folder names are the same as the ids of the respondents who are with the company on that work date.
 - Papers are written in the language of the country settled at stage 1. They are written as if by someone of the time, and hold no words from the kit's side, such as AI, script, or Phase.
 - The program the Developer wrote earlier (the model to follow) is written at stage 2 and placed in `phases/01/work/`. The other papers are added at stage 4 (decided 2026-12-26).
-- Part numbers, slip numbers, and other numbers are not given a form that can be read as a date (`2008-4`, `20080408`, and so on), because 5 of the gate stops them.
+- Part numbers, slip numbers, and other numbers are not given a form that can be read as a date (`2008-4`, `20080408`, and so on; also `4/8/08` in a country that writes the month first), because 5 of the gate stops them.
 - Papers for the second and later Phases are written after the code of the previous Phase exists, and after reading it.
 
 ## The gate
@@ -139,7 +139,7 @@ Everything that crosses the partitions of the run folder to reach the Developer 
 | What is looked at | When it stops |
 | --- | --- |
 | 1. Origin | A file from outside the place decided for handing over (`phases/<number>/work/` or `phases/<number>/answer/<person id>/`), a symbolic link, or a file whose name starts with `.` |
-| 2. Same content | The whole content is the same as a file in a place that is not handed over (`world/`, `notes.md`, the JSON files of the script, anything in a Phase not yet opened). When handing to the Developer, files in that Phase's `answer/` are compared too. For `notes.md`, even one line of 20 or more characters written in it as it is stops the command |
+| 2. Same content | The whole content is the same as a file in a place that is not handed over (`world/`, `notes.md`, the JSON files of the script, anything in a Phase not yet opened). When handing to the Developer, files in that Phase's `answer/` are compared too. For `notes.md`, even one long line written in it as it is stops the command: 20 or more characters, not counting spaces, or 40 or more when the country is `us` |
 | 3. What is not known yet | The id or title of a row that becomes known after the work date (outside world and company) is written in it |
 | 4. What the person does not know | The id or title of a company event whose `people` does not include the receiver is written in it |
 | 5. Dates ahead | A date later than the day of handing over is written in it. Planned dates visible as of the work date, and dates listed in `ahead`, pass |
@@ -149,9 +149,17 @@ Everything that crosses the partitions of the run folder to reach the Developer 
 - In 2, for files that can be read as text, a different kind of line ending or spaces at the ends of lines do not count as a difference. The real things in `documents/` that `reply` hands over are left out of what 2 compares with, because they are decided to be handed over when asked for.
 - In 3 and 4, files that can be read as text are compared with spaces and line breaks taken out, so that a title broken over two lines is found too.
 - 5 lets dates from the work date to the day of handing over pass because the real things of the time normally hold dates a little ahead, such as delivery dates of orders and planned meetings (decided 2026-12-26).
-- 3, 4, and 6 also search files that cannot be read as text (such as spreadsheet files), as bytes, in UTF-8, UTF-16, and the country's old character encoding (CP932 for Japan). 5 looks only at files that can be read as text. The names of files that could not be looked at are shown on screen.
+- 3, 4, and 6 also search files that cannot be read as text (such as spreadsheet files), as bytes, in UTF-8, UTF-16, and the country's old character encoding (CP932 for Japan, CP1252 for the United States). 5 looks only at files that can be read as text. The names of files that could not be looked at are shown on screen.
 - Forms of dates looked at in 5: `2008-04-08`, `2008/4/8`, `2008.4.8`, `20080408` (an eight-digit number), `2008-04`, `2008/4`, `2008年4月8日`, `2008年4月`, `2008年`, `平成20年4月8日`, `平成20年4月`, `平成20年`, and `H20.4.8`. The Reiwa era (`令和`, `R`) is looked at in the same forms. The first year of an era, written `平成元年` or `令和元年`, is looked at too. File names are looked at too.
 - In 5, a form that is only digits, with no `年` and no era name, counts as a date only when the year is from 1900 to 2049, so that part numbers and other numbers are not taken for dates (decided 2026-12-26).
+- In 5, for a country that writes the month first (`us` for now), these forms are looked at too (decided 2026-12-27). In all of them, the year is from 1900 to 2049.
+  - Forms that are only digits are read as month, day, year: `9/12/2008`, `09-12-2008`, `09.12.2008`, `9/12/08`, and `10/2012`. A two-digit year is looked at only with `/`; 00 to 49 are the 2000s, and 50 to 99 the 1900s. `10-12-08` is a common form of part number, so it is not looked at.
+  - The name of the month is read in full, in its short form, and in capitals: `Sept. 12, 2008`, `SEP 12 2008`, `September 12th, 2008`, `12 September 2008`, `12-Sep-08`, `September 2008`, and `September of 2008`.
+  - The name of the month with a two-digit year is looked at only with `-` or `'` between them: `Sep-08`, `Sep '08`, and `Dec. '12`. `Sep 08` cannot be told from a day, so it is not looked at. A day written `Sep-08` is read as September 2008.
+  - In a range, the last day or the last year is looked at: `Sept. 12-14, 2008`, `September 12 - 14, 2008`, `2012-2013`, and `2012 to 2013`. Two years are a range only when the earlier one comes first.
+  - Four digits alone are a year only after a word that says so, such as `in 2012`, `end of 2012`, or `FY2012` (in, by, since, until, through, thru, during, before, after, early, late, mid, end of, year, FY, CY, copyright, (c), ©).
+  - The year of a model is not looked at: `model year 2012`, `2012 model year`, and `MY2012`. Car makers speak of the cars of later years all the time.
+  - A date with no year (`9/12`), a date that does not exist (`13/45/2008`), a quarter (`Q4 2012`), an eight-digit number that starts with the month (`09122008`), and four digits with no such word (`2012 pcs`) are not looked at.
 - The instructions (START-HERE.md) are the voice of the kit, so 5 and 6 are not applied to them.
 
 ## Commands and flow

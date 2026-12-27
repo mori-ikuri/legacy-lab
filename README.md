@@ -8,7 +8,7 @@ Each output comes as a pair: **code + provenance** (the event timeline and the d
 
 The first release targets Japanese business systems on .NET Framework (VB.NET and C#, 2002 onward).
 
-> **Status:** Requirements approved (2026-10-30). Basic design decided (2026-11-12). Implementation in progress: the timeline commands and the run-folder commands (from `new` to `end`, and `cancel`) work, so a system can be built Phase by Phase. The machine check for code from the future, the preview pages, and packaging do not exist yet. The first Phase of one system has been carried through once; no system has been built all the way to the end yet.
+> **Status:** Requirements approved (2026-10-30). Basic design decided (2026-11-12). Implementation in progress: the timeline commands and the run-folder commands (from `new` to `end`, and `cancel`) work, so a system can be built Phase by Phase. The machine check for code from the future, the preview pages, and packaging do not exist yet. One system (a Japanese parts maker, seven Phases) has been carried through to the end of stage 4, Implementation.
 
 ## Documents
 
@@ -75,4 +75,4 @@ legacy-lab は、言語・年代・業種・国・規模を条件として入れ
 
 AIのエージェントに1本作らせたい人は、[instructions/run.md](instructions/run.md) を渡してください。役ごとの指示書へは、そこからたどれます。
 
-いまは実装の途中です。年表を点検して作業日で切る命令(check・index・export)と、1本の作業場をPhaseごとに進める命令(new・check-script・begin・ask・reply・fix・end・cancel)が動きます。コードに混ざった未来を拾う機械の点検・人が見る画面・梱包はまだです。1つ目のPhaseを1回通しました。1本を最後まで通したことは、まだありません。詳しくは[要件定義](REQUIREMENTS.ja.md)、[年表の書き方](docs/timeline-format.ja.md)、[1本の作業場と、脚本の書き方](docs/run-format.ja.md)、[仕組みの設計](docs/design.ja.md)を見てください。ライセンスは、仕組み(スクリプト・指示書)がMIT、年表のデータ(`data/`)がCC BY 4.0です。
+いまは実装の途中です。年表を点検して作業日で切る命令(check・index・export)と、1本の作業場をPhaseごとに進める命令(new・check-script・begin・ask・reply・fix・end・cancel)が動きます。コードに混ざった未来を拾う機械の点検・人が見る画面はまだです。1本目(日本の部品メーカー、7つのPhase)は、④の実装の最後まで通りました。⑤の梱包はまだです。詳しくは[要件定義](REQUIREMENTS.ja.md)、[年表の書き方](docs/timeline-format.ja.md)、[1本の作業場と、脚本の書き方](docs/run-format.ja.md)、[仕組みの設計](docs/design.ja.md)を見てください。ライセンスは、仕組み(スクリプト・指示書)がMIT、年表のデータ(`data/`)がCC BY 4.0です。

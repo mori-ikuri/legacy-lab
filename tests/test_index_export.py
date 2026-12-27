@@ -56,14 +56,22 @@ class ExportCase(TempDirTestCase):
 
 
 class RealTimelineTest(ExportCase):
-    def test_index_keeps_every_row_of_jp_and_world(self):
-        rows = read_rows(self.source)
-        expected = sum(
-            1 for path in DATA.glob("*/*.jsonl") for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
-        )
-        self.assertEqual(len(rows), expected)
-        timelines = {r[0] for r in query(self.source, "SELECT DISTINCT timeline FROM events")}
-        self.assertEqual(timelines, {"jp", "world"})
+    def test_index_keeps_every_row_of_the_country_and_world(self):
+        for country in ("jp", "us"):
+            with self.subTest(country):
+                output = self.tmp / f"index-{country}.sqlite"
+                code, _, err = run_cli("index", "--country", country, "--data", str(DATA), "--output", str(output))
+                self.assertEqual(code, 0, err)
+                expected = sum(
+                    1
+                    for timeline in (country, "world")
+                    for path in (DATA / timeline).glob("*.jsonl")
+                    for line in path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                )
+                self.assertEqual(len(read_rows(output)), expected)
+                timelines = {r[0] for r in query(output, "SELECT DISTINCT timeline FROM events")}
+                self.assertEqual(timelines, {country, "world"})
 
     def test_source_rows_are_in_known_order(self):
         rows = query(self.source, "SELECT known_on, file FROM events ORDER BY seq")
