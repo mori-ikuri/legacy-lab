@@ -12,8 +12,9 @@ The timeline holds one event per line of JSON, and its fields are divided into s
 
 - Rows go in `data/events/<timeline>/<year>.jsonl`. There are two kinds of timeline: one per country (two letters, such as `jp`), and `world`, which holds events common to the whole world (such as versions of .NET and Windows).
 - There are no regional timelines, such as one for the EU. An event decided by a region is added to the timeline of each country (this is also more accurate, because the date an EU directive becomes national law differs from country to country).
-- A company reads the timeline of its own country and the `world` timeline. The first release builds two: `jp` and `world`.
-- title and impact are written in the local language of each timeline (Japanese for `jp`). `world` is in English.
+- A company reads the timeline of its own country and the `world` timeline. The first release builds two: `jp` and `world`. `us` was added after them (2026-12-27).
+- title and impact are written in the local language of each timeline (Japanese for `jp`, English for `us`). `world` is in English.
+- An event in only a part of a country (a state, a prefecture, the area of a power company, and so on) also goes in the timeline of that country. title starts with the name of the place (e.g. `Ohio starts ...`). No new field is made for it (decided 2026-12-27).
 - The year is the year of the known date, so that filtering by work date never has to open files from the future. The pull request check confirms that the year of the file matches the year of the known date.
 
 ## Fields
@@ -56,6 +57,8 @@ The known date is the date when the basis on which the Developer could start res
 | tech | The date its release or provision began | The same date (for end of support, the end date) |
 | society | The date it happened | The same date |
 
+- For law in the United States, the known date is the date the President (for a state, the governor) signed the law, the date of the vote for something decided by voters, and the date of publication in the Federal Register for a federal rule (decided 2026-12-27).
+- A law that applies to a time before it was signed is one `effective` row on the date it was signed (decided 2026-12-27).
 - When only the year and month, or only the year, is known, the index treats the event as known on the last day of that period. This errs on the side of keeping the future out.
 - Do not include news reports or rumors from the consideration stage. Rumors are handled on the company-event side ([Design](design.md), chapter 2).
 - End of support is held as a decided row whose known is the date the planned end date became public, and an effective row on the end date. For products whose planned end date is set at release, such as Microsoft products, known is the release date. If support is extended, add a changed row.
