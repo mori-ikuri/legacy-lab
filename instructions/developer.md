@@ -86,6 +86,13 @@ Whenever you settle something that an answer could have settled, add to `notes/d
 
 This file is for the tool, not for the world. The person would never write it. Nothing in it may appear in code, comments, or screens. A decision should be as invisible in the code as it would be if the person had simply decided and moved on.
 
+Comments are where it leaks. A comment says what the code does, and stops there. Why you chose it belongs in this file:
+
+```
+' Rows changed by hand stay as they are              <- a comment
+' The phone is newer than the site, so keep ours     <- a decision
+```
+
 ## Files
 
 - Read only what is in this folder.
